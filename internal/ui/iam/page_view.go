@@ -24,7 +24,7 @@ func newIamPageView(
 		listTable, listTableSize,
 		tview.FlexRow,
 		appCtx,
-	)
+	).SetFocusedPane(listTable)
 	var serviceView = core.NewServicePageView(appCtx)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -35,12 +35,7 @@ func newIamPageView(
 		*callback = errorHandler
 	}
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{listTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	return serviceView
 }

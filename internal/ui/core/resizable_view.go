@@ -6,8 +6,10 @@ import (
 )
 
 // ResizableView splits its space between two views, whose sizes the resize
-// keys change. The focus keys along the split move between the two views when
-// it is inside another view's navigation, such as a tab.
+// keys change and whose places the swap key exchanges. The focus keys along the
+// split move between the two views, so a page puts the split itself in its
+// navigation, rather than its views, and the keys follow the views when they
+// are swapped.
 type ResizableView struct {
 	*tview.Flex
 	view1           View
@@ -16,7 +18,7 @@ type ResizableView struct {
 	view2Defaultlen int
 	direction       int
 	// focusedView is the pane focused last, which is focused again when the
-	// view is entered from a side that doesn't pick one
+	// view is entered from a side that doesn't pick one, or focused itself
 	focusedView View
 	appCtx      *AppContext
 }
@@ -88,6 +90,140 @@ func (inst *ResizableView) paneResizeHightHandler(event *tcell.EventKey) *tcell.
 	}
 
 	return event
+}
+
+// splitPane is any view that is or embeds a ResizableView, such as a tab of a
+// split, which the swap key is left to when it is inside the focused pane
+type splitPane interface {
+	isResizableView()
+}
+
+func (inst *ResizableView) isResizableView() {}
+
+// InputHandler swaps the panes with the swap key, unless the focus is in a
+// split inside one of the panes, which swaps instead. Every other key goes to
+// the panes, after the resize keys.
+func (inst *ResizableView) InputHandler() func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
+	var handler = inst.Flex.InputHandler()
+	return func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
+		inst.syncFocusedPane()
+		if !isSwapKey(event) {
+			handler(event, setFocus)
+			return
+		}
+		if inst.focusedPane() == nil {
+			return
+		}
+		if containsFocusedSplit(inst.focusedView) {
+			handler(event, setFocus)
+			return
+		}
+		inst.swapPanes()
+	}
+}
+
+func isSwapKey(event *tcell.EventKey) bool {
+	return event.Key() == tcell.KeyRune &&
+		event.Modifiers() == APP_KEY_BINDINGS.ViewResizeModKey &&
+		event.Rune() == APP_KEY_BINDINGS.ViewSwap
+}
+
+// containsFocusedSplit reports whether a split has the focus in view, or in
+// the flexes and pages it is made of
+func containsFocusedSplit(view tview.Primitive) bool {
+	if view == nil || !view.HasFocus() {
+		return false
+	}
+	if _, ok := view.(splitPane); ok {
+		return true
+	}
+
+	switch container := view.(type) {
+	case interface {
+		GetItemCount() int
+		GetItem(index int) tview.Primitive
+	}:
+		for idx := range container.GetItemCount() {
+			if containsFocusedSplit(container.GetItem(idx)) {
+				return true
+			}
+		}
+	case interface {
+		GetPageNames(visibleOnly bool) []string
+		GetPage(name string) tview.Primitive
+	}:
+		for _, name := range container.GetPageNames(true) {
+			if containsFocusedSplit(container.GetPage(name)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// swapPanes exchanges the places of the panes, which keep their sizes, and
+// the focus stays on the pane it is on
+func (inst *ResizableView) swapPanes() {
+	var size1, size2 = inst.paneSize(inst.view1), inst.paneSize(inst.view2)
+	if size1 <= 0 || size2 <= 0 {
+		size1, size2 = inst.view1Defaultlen, inst.view2Defaultlen
+	}
+
+	inst.view1, inst.view2 = inst.view2, inst.view1
+	inst.view1Defaultlen, inst.view2Defaultlen = inst.view2Defaultlen, inst.view1Defaultlen
+	inst.Clear().
+		AddItem(inst.view1, 0, size2, true).
+		AddItem(inst.view2, 0, size1, true)
+}
+
+func (inst *ResizableView) paneSize(pane View) int {
+	var _, _, width, height = pane.GetRect()
+	if inst.direction == tview.FlexRow {
+		return height
+	}
+	return width
+}
+
+// focusedPane is the pane that has the focus, if one has
+func (inst *ResizableView) focusedPane() View {
+	switch {
+	case inst.view1.HasFocus():
+		return inst.view1
+	case inst.view2.HasFocus():
+		return inst.view2
+	}
+	return nil
+}
+
+// syncFocusedPane remembers the pane with the focus, which can have been
+// given to it by the mouse rather than the focus keys
+func (inst *ResizableView) syncFocusedPane() {
+	if pane := inst.focusedPane(); pane != nil {
+		inst.focusedView = pane
+	}
+}
+
+// SetFocusedPane makes pane, one of the two, the one focused when the split is
+// shown first, which is otherwise the first pane
+func (inst *ResizableView) SetFocusedPane(pane View) *ResizableView {
+	if pane == inst.view1 || pane == inst.view2 {
+		inst.focusedView = pane
+	}
+	return inst
+}
+
+// Focus focuses the view focused last in the pane focused last
+func (inst *ResizableView) Focus(delegate func(p tview.Primitive)) {
+	delegate(inst.GetLastFocusedView())
+}
+
+// GetLastFocusedView is the view focused last in the pane focused last
+func (inst *ResizableView) GetLastFocusedView() tview.Primitive {
+	inst.syncFocusedPane()
+	if page, ok := inst.focusedView.(ServicePage); ok {
+		return page.GetLastFocusedView()
+	}
+	return inst.focusedView
 }
 
 // paneKeys are the focus keys that move to the first and the second pane,

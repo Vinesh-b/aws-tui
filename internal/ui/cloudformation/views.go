@@ -28,17 +28,12 @@ func NewStacksDetailsPageView(
 		stackListTable, stackTablesSize,
 		tview.FlexRow,
 		serviceContext.AppContext,
-	)
+	).SetFocusedPane(stackListTable)
 
 	var serviceView = core.NewServicePageView(serviceContext.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{stackDetailsTable},
-			{stackListTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
@@ -92,17 +87,12 @@ func NewStackEventsPageView(
 		stackEventsTable, stackEventsSize,
 		tview.FlexRow,
 		serviceContext.AppContext,
-	)
+	).SetFocusedPane(stackEventsTable)
 
 	var serviceView = core.NewServicePageView(serviceContext.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{expandedMsgView},
-			{stackEventsTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	stackEventsTable.ErrorMessageCallback = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

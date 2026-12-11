@@ -60,6 +60,7 @@ func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
 		"viewFocusRight":     {key: &bindings.ViewFocusRight},
 		"viewResizeModKey":   {mod: &bindings.ViewResizeModKey},
 		"viewResizeReset":    {rune: &bindings.ViewResizeReset},
+		"viewSwap":           {rune: &bindings.ViewSwap},
 		"moveUp":             {rune: &bindings.MoveUpRune},
 		"moveDown":           {rune: &bindings.MoveDownRune},
 		"moveLeft":           {rune: &bindings.MoveLeftRune},

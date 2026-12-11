@@ -49,17 +49,12 @@ func NewSecretsPageView(
 		secretsTable, secretsTableSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(secretsTable)
 
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{secretsTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

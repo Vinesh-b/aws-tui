@@ -82,7 +82,7 @@ func NewLambdaDetailsPageView(
 		lambdaListTable, tableViewSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(lambdaListTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -113,12 +113,7 @@ func NewLambdaDetailsPageView(
 	versionsView.SetErrorMessageCallback(errorHandler)
 	layersView.SetErrorMessageCallback(errorHandler)
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{lambdaListTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view

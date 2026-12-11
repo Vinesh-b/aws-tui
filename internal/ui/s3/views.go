@@ -55,17 +55,12 @@ func NewS3bucketsDetailsView(
 		bucketListTable, bucketsTableSize,
 		tview.FlexRow,
 		serviceViewCtx.AppContext,
-	)
+	).SetFocusedPane(bucketListTable)
 
 	var serviceView = core.NewServicePageView(serviceViewCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{bucketObjectsTable, tabView},
-			{bucketListTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
@@ -150,15 +145,10 @@ func NewAccessPointsPageView(
 		accessPointsTable, listSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(accessPointsTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{accessPointsTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

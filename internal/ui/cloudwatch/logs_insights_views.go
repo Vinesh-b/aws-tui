@@ -30,7 +30,10 @@ type LogsInsightsPageView struct {
 	// SelectLogGroups is called when a query is run without log groups, to
 	// have them marked
 	SelectLogGroups func()
-	serviceCtx      *core.ServiceContext[awsapi.CloudWatchLogsApi]
+	// split is the tabs over the results, which is focused in the pane focused
+	// last
+	split      *core.ResizableView
+	serviceCtx *core.ServiceContext[awsapi.CloudWatchLogsApi]
 }
 
 func NewLogsInsightsPageView(
@@ -70,6 +73,7 @@ func NewLogsInsightsPageView(
 		ResultsTable:        resultsTable,
 		RecordView:          recordView,
 		TabView:             tabView,
+		split:               mainPage,
 		serviceCtx:          serviceCtx,
 	}
 	view.SelectLogGroups = func() {
@@ -85,14 +89,9 @@ func NewLogsInsightsPageView(
 	resultsTable.ErrorMessageCallback = errorHandler
 	queryView.ErrorMessageCallback = errorHandler
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{resultsTable},
-		},
-	)
-	// The query is the first thing to enter, while there are no results
-	serviceView.SetFocusedRow(0)
+	// The query, the first pane, is the first thing to enter, while there are
+	// no results
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view
@@ -137,7 +136,7 @@ func (inst *LogsInsightsPageView) RunLogsQuery(logsQuery core.LogsQuery) {
 	}
 
 	inst.ResultsTable.ExecuteQuery(query, logsQuery.LogGroups)
-	inst.SetFocusedRow(1)
+	inst.split.SetFocusedPane(inst.ResultsTable)
 	inst.serviceCtx.App.SetFocus(inst.ResultsTable)
 }
 

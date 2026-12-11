@@ -73,6 +73,7 @@ type KeyBindings struct {
 	ViewFocusRight     tcell.Key
 	ViewResizeModKey   tcell.ModMask
 	ViewResizeReset    rune
+	ViewSwap           rune
 	MoveUpRune         rune
 	MoveDownRune       rune
 	MoveLeftRune       rune
@@ -137,6 +138,7 @@ var APP_KEY_BINDINGS = KeyBindings{
 	ViewFocusRight:     tcell.KeyCtrlL,
 	ViewResizeModKey:   tcell.ModAlt,
 	ViewResizeReset:    '0',
+	ViewSwap:           'x',
 	MoveUpRune:         'k',
 	MoveDownRune:       'j',
 	MoveLeftRune:       'h',

@@ -42,7 +42,7 @@ func NewDynamoDBDetailsPageView(
 		tablesTable, tablesTableSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(tablesTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -61,12 +61,7 @@ func NewDynamoDBDetailsPageView(
 	tablesTable.ErrorMessageCallback = errorHandler
 	detailsTable.ErrorMessageCallback = errorHandler
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{tablesTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view
@@ -114,7 +109,7 @@ func NewDynamoDBItemsPageView(
 		itemsTable, itemsTableSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(itemsTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -144,12 +139,7 @@ func NewDynamoDBItemsPageView(
 	}
 	expandItemView.ErrorMessageCallback = itemsTable.ErrorMessageCallback
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{itemsTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 
 	return view
 }

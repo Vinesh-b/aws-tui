@@ -83,6 +83,7 @@ func helpText() string {
 			{withMod(keys.ViewResizeModKey, keys.MoveUpRune, keys.MoveDownRune, keys.MoveLeftRune, keys.MoveRightRune),
 				"Move the split between two panes"},
 			{core.FormatModRune(keys.ViewResizeModKey, keys.ViewResizeReset), "Put the splits back"},
+			{core.FormatModRune(keys.ViewResizeModKey, keys.ViewSwap), "Swap the places of two panes"},
 			{core.FormatKey(keys.Escape), "Hide the floating view, such as a menu or a search"},
 			{core.FormatRune(keys.Help), "Show the keys of the selected pane"},
 		}},

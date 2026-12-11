@@ -63,7 +63,7 @@ func NewApiGatewayApisPageView(
 		apisTable, apisTableSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(apisTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -84,12 +84,7 @@ func NewApiGatewayApisPageView(
 	apisTable.ErrorMessageCallback = errorHandler
 	endpointsView.ErrorMessageCallback = errorHandler
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{apisTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view

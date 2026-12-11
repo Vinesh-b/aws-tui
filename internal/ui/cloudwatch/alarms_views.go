@@ -41,7 +41,7 @@ func NewAlarmsDetailsPageView(
 		alarmListTable, alarmsTableSize,
 		tview.FlexRow,
 		serviceContext.AppContext,
-	)
+	).SetFocusedPane(alarmListTable)
 
 	var mainPage = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(resizableView, 0, 1, true)
@@ -49,12 +49,7 @@ func NewAlarmsDetailsPageView(
 	var serviceView = core.NewServicePageView(serviceContext.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, false)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{alarmListTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{resizableView}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

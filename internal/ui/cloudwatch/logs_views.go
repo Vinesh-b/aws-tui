@@ -37,17 +37,12 @@ func NewLogEventsPageView(
 		logEventsTable, logTableSize,
 		tview.FlexRow,
 		serviceViewCtx.AppContext,
-	)
+	).SetFocusedPane(logEventsTable)
 
 	var serviceView = core.NewServicePageView(serviceViewCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{expandedLogsView},
-			{logEventsTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	logEventsTable.ErrorMessageCallback = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

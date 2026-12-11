@@ -52,7 +52,7 @@ func NewVpcDetailsPageView(
 		vpcListTable, tableViewSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(vpcListTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -74,12 +74,7 @@ func NewVpcDetailsPageView(
 	vpcEndpointsTable.ErrorMessageCallback = errorHandler
 	vpcListTable.ErrorMessageCallback = errorHandler
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{vpcListTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view
@@ -166,15 +161,10 @@ func NewNetworkAclsPageView(
 		networkAclsTable, listSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(networkAclsTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{networkAclsTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	networkAclsTable.ErrorMessageCallback = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
@@ -227,15 +217,10 @@ func NewSubnetsPageView(
 		subnetsTable, listSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(subnetsTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{subnetsTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	subnetsTable.ErrorMessageCallback = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

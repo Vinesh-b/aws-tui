@@ -41,7 +41,7 @@ func NewKmsKeysPageView(
 		keysTable, keysTableSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(keysTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -60,12 +60,7 @@ func NewKmsKeysPageView(
 	keysTable.ErrorMessageCallback = errorHandler
 	detailsTable.ErrorMessageCallback = errorHandler
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{keysTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view

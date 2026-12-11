@@ -24,15 +24,10 @@ func newDetailsPage(
 		list, listSize,
 		tview.FlexRow,
 		appCtx,
-	)
+	).SetFocusedPane(list)
 	var serviceView = core.NewServicePageView(appCtx)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{details},
-			{list},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 	return serviceView
 }
 

@@ -57,6 +57,7 @@ var generalKeyBindingInfos = []KeyBindingInfo{
 	{Name: "viewFocusRight", Group: "Moving around", Description: "Move to the pane on the right"},
 	{Name: "viewResizeModKey", Group: "Moving around", Description: "The modifier that moves the split between panes, with the move keys"},
 	{Name: "viewResizeReset", Group: "Moving around", Description: "Put the splits back, with the split modifier"},
+	{Name: "viewSwap", Group: "Moving around", Description: "Swap the places of two panes, with the split modifier"},
 	{Name: "escape", Group: "Moving around", Description: "Hide a floating view, or leave visual mode"},
 	{Name: "help", Group: "Moving around", Description: "Show the keys of the selected pane"},
 	{Name: "commandLine", Group: "Moving around", Description: "Open the command line"},

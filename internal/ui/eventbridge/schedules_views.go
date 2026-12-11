@@ -45,7 +45,7 @@ func NewSchedulesPageView(
 		scheduleListTable, tableViewSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(scheduleListTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -79,12 +79,7 @@ func NewSchedulesPageView(
 		scheduleDetailsTable.ClearDetails()
 	})
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{scheduleListTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view

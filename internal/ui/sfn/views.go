@@ -65,17 +65,12 @@ func NewSfnDetailsPageView(
 		sfnListTable, tableViewSize,
 		tview.FlexRow,
 		serviceViewCtx.AppContext,
-	)
+	).SetFocusedPane(sfnListTable)
 
 	var serviceView = core.NewServicePageView(serviceViewCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{sfnListTable},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
@@ -201,17 +196,12 @@ func NewSfnExecutionDetailsPage(
 		resizableStatesView, stateEventsViewSize,
 		tview.FlexRow,
 		serviceViewCtx.AppContext,
-	)
+	).SetFocusedPane(resizableStatesView)
 	var serviceView = core.NewServicePageView(serviceViewCtx.AppContext)
 	serviceView.MainPage.
 		AddItem(resizableView, 0, 1, false)
 
-	serviceView.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{executionStates, executionStateEvents},
-		},
-	)
+	serviceView.InitViewNavigation([][]core.View{{resizableView}})
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)

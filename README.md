@@ -42,6 +42,7 @@ The keys follow Vim where they can. `?` lists the keys of the selected pane, and
 | `Ctrl+H` / `Ctrl+L` | Move to the pane on the left / right | `viewFocusLeft` / `viewFocusRight` |
 | `Alt+h` `Alt+j` `Alt+k` `Alt+l` | Move the split between two panes | `viewResizeModKey` + the move keys |
 | `Alt+0` | Put the splits back | `viewResizeReset` |
+| `Alt+x` | Swap the places of two panes | `viewSwap` |
 | `Esc` | Hide a floating view, such as a menu or a search | `escape` |
 | `?` | Show the keys of the selected pane | `help` |
 | `1`–`9` | Go to a tab, in views with tabs | — |

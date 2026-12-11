@@ -14,10 +14,8 @@ import (
 )
 
 // newDetailsPage is the details over the list, as the pages of the other
-// services are laid out, moved between by the rows of views of navigation
-func newDetailsPage(
-	details core.View, list core.View, navigation [][]core.View, appCtx *core.AppContext,
-) *core.ServicePageView {
+// services are laid out, with the list focused first
+func newDetailsPage(details core.View, list core.View, appCtx *core.AppContext) *core.ServicePageView {
 	const detailsSize = 3000
 	const listSize = 5000
 
@@ -26,10 +24,10 @@ func newDetailsPage(
 		list, listSize,
 		tview.FlexRow,
 		appCtx,
-	)
+	).SetFocusedPane(list)
 	var serviceView = core.NewServicePageView(appCtx)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
-	serviceView.InitViewNavigation(navigation)
+	serviceView.InitViewNavigation([][]core.View{{mainPage}})
 	return serviceView
 }
 
@@ -64,12 +62,15 @@ func NewTracesPageView(
 			AddItem(traceIdView, traceIdViewWidth, 0, false),
 			1, 0, false).
 		AddItem(tracesTable, 0, 1, true)
-	var serviceView = newDetailsPage(detailsTable, list, [][]core.View{
-		{detailsTable},
+	// The list is a pane of its own, moved around in by the rows of its views
+	var listPage = core.NewServicePageView(serviceCtx.AppContext)
+	listPage.MainPage.AddItem(list, 0, 1, true)
+	listPage.InitViewNavigation([][]core.View{
 		rangeView.NavigationRow(),
 		{groupView, filterView, traceIdView},
 		{tracesTable},
-	}, serviceCtx.AppContext)
+	})
+	var serviceView = newDetailsPage(detailsTable, listPage, serviceCtx.AppContext)
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
 	}
@@ -144,10 +145,7 @@ func NewTraceAnalyticsPageView(
 	tracesTable *TracesTable,
 	serviceCtx *core.ServiceContext[awsapi.XRayApi],
 ) *TraceAnalyticsPageView {
-	var serviceView = newDetailsPage(detailsTable, analyticsTable, [][]core.View{
-		{detailsTable},
-		{analyticsTable},
-	}, serviceCtx.AppContext)
+	var serviceView = newDetailsPage(detailsTable, analyticsTable, serviceCtx.AppContext)
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
 	}
@@ -177,10 +175,7 @@ func NewServiceMapPageView(
 	detailsTable *ServiceDetailsTable,
 	serviceCtx *core.ServiceContext[awsapi.XRayApi],
 ) *ServiceMapPageView {
-	var serviceView = newDetailsPage(detailsTable, servicesTable, [][]core.View{
-		{detailsTable},
-		{servicesTable},
-	}, serviceCtx.AppContext)
+	var serviceView = newDetailsPage(detailsTable, servicesTable, serviceCtx.AppContext)
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
 	}
@@ -211,10 +206,7 @@ func NewSamplingRulesPageView(
 	detailsTable *SamplingRuleDetailsTable,
 	serviceCtx *core.ServiceContext[awsapi.XRayApi],
 ) *SamplingRulesPageView {
-	var serviceView = newDetailsPage(detailsTable, rulesTable, [][]core.View{
-		{detailsTable},
-		{rulesTable},
-	}, serviceCtx.AppContext)
+	var serviceView = newDetailsPage(detailsTable, rulesTable, serviceCtx.AppContext)
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
 	}

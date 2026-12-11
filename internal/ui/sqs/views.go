@@ -44,7 +44,7 @@ func NewSqsDetailsPageView(
 		queueListTable, tableViewSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(queueListTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -64,12 +64,7 @@ func NewSqsDetailsPageView(
 	queueDetailsTable.ErrorMessageCallback = errorHandler
 	queueListTable.ErrorMessageCallback = errorHandler
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{queueListTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view

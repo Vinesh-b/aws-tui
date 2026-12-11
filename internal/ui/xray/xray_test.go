@@ -2010,3 +2010,47 @@ func TestTraceGroupView__ErrorLoadingTheGroupsIsShown(t *testing.T) {
 		t.Errorf("error = %q", got)
 	}
 }
+
+func TestTracesPage__FocusKeysMoveThroughTheRowsOfTheListAndSwapKeepsThem(t *testing.T) {
+	var serviceCtx = uitest.NewServiceContextWith[awsapi.XRayApi](xrayfake.New())
+	var view = NewTracesPageView(NewTracesTable(serviceCtx), NewTraceDetailsTable(serviceCtx), serviceCtx)
+	var app = serviceCtx.App
+	uitest.ShowPage(t, app, view)
+
+	var assertFocus = func(name string, view interface{ HasFocus() bool }) {
+		t.Helper()
+		var focused bool
+		uitest.OnUI(t, app, func() { focused = view.HasFocus() })
+		if !focused {
+			t.Fatalf("expected focus on the %s", name)
+		}
+	}
+	assertFocus("traces", view.TracesTable)
+
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusUp)
+	assertFocus("group", view.GroupView)
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusUp)
+	assertFocus("range", view.RangeView.rangeDropDown)
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusUp)
+	assertFocus("details", view.DetailsTable)
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusDown)
+	assertFocus("range", view.RangeView.rangeDropDown)
+
+	uitest.PressKeyEvent(t, app, tcell.NewEventKey(
+		tcell.KeyRune, core.APP_KEY_BINDINGS.ViewSwap, core.APP_KEY_BINDINGS.ViewResizeModKey))
+	uitest.OnUI(t, app, func() {
+		var _, detailsTop, _, _ = view.DetailsTable.GetRect()
+		var _, tracesTop, _, _ = view.TracesTable.GetRect()
+		if detailsTop <= tracesTop {
+			t.Errorf("details at %d, traces at %d, want the details below after the swap", detailsTop, tracesTop)
+		}
+	})
+	assertFocus("range", view.RangeView.rangeDropDown)
+
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusDown)
+	assertFocus("group", view.GroupView)
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusDown)
+	assertFocus("traces", view.TracesTable)
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusDown)
+	assertFocus("details", view.DetailsTable)
+}

@@ -77,14 +77,11 @@ func NewTracePageView(serviceCtx *core.ServiceContext[awsapi.XRayApi]) *TracePag
 		segmentsView, segmentsViewSize,
 		tview.FlexRow,
 		appCtx,
-	)
+	).SetFocusedPane(segmentsView)
 
 	view.ServicePageView = core.NewServicePageView(appCtx)
 	view.MainPage.AddItem(mainPage, 0, 1, true)
-	view.InitViewNavigation([][]core.View{
-		{view.TabView},
-		{view.SegmentsTable, view.SegmentTable},
-	})
+	view.InitViewNavigation([][]core.View{{mainPage}})
 
 	var errorHandler = func(text string, a ...any) {
 		view.DisplayMessage(core.ErrorPrompt, text, a...)

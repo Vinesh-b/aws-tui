@@ -212,5 +212,13 @@ func (inst *ViewNavigation2D) GetLastFocusedView() tview.Primitive {
 
 	var row = inst.rowIdx % len(inst.orderedViews)
 	var col = inst.colIdx % len(inst.orderedViews[row])
-	return inst.orderedViews[row][col]
+	var view = inst.orderedViews[row][col]
+	// A split is a single view of the navigation, in which a pane is focused
+	if split, ok := view.(interface {
+		splitPane
+		ServicePage
+	}); ok {
+		return split.GetLastFocusedView()
+	}
+	return view
 }

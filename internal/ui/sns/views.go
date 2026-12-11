@@ -47,7 +47,7 @@ func NewSnsDetailsPageView(
 		topicListTable, tableViewSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(topicListTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -80,12 +80,7 @@ func NewSnsDetailsPageView(
 		publishView.SetSelectedTopic("")
 	})
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{topicListTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view

@@ -60,7 +60,7 @@ func NewEventBridgeDetailsPageView(
 		busListTable, tableViewSize,
 		tview.FlexRow,
 		serviceCtx.AppContext,
-	)
+	).SetFocusedPane(busListTable)
 	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
 	serviceView.MainPage.AddItem(mainPage, 0, 1, true)
 
@@ -84,12 +84,7 @@ func NewEventBridgeDetailsPageView(
 	busListTable.ErrorMessageCallback = errorHandler
 	rulesTabView.RulesTable.ErrorMessageCallback = errorHandler
 
-	view.InitViewNavigation(
-		[][]core.View{
-			{tabView},
-			{busListTable},
-		},
-	)
+	view.InitViewNavigation([][]core.View{{mainPage}})
 	view.initInputCapture()
 
 	return view
