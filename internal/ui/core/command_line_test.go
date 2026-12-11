@@ -117,6 +117,33 @@ func TestCommandLine__ColonIsTypedIntoTextInputs(t *testing.T) {
 	test.assertShown(false)
 }
 
+func TestCommandLine__ColonOpensItFromATextAreaOutsideInsertMode(t *testing.T) {
+	var tests = []struct {
+		name     string
+		keys     string
+		wantOpen bool
+	}{
+		{"normal mode", "", true},
+		{"visual mode", "v", true},
+		{"insert mode", "i", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var test = newCommandLineTest(t)
+			var area, _ = newVimArea(t, "abc", 0)
+			pressVim(t, area, tt.keys)
+			test.app.SetFocus(area)
+
+			var event = test.typeColon()
+
+			test.assertShown(tt.wantOpen)
+			if passed := event != nil; passed == tt.wantOpen {
+				t.Errorf("colon passed on = %t, want %t", passed, !tt.wantOpen)
+			}
+		})
+	}
+}
+
 func TestCommandLine__AMessageStaysUntilTheNextKey(t *testing.T) {
 	var test = newCommandLineTest(t)
 

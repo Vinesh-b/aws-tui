@@ -104,6 +104,16 @@ func (inst *CommandLine) SetCompleteFunc(complete func(text string) []string) {
 	inst.input.SetAutocompleteFunc(complete)
 }
 
+// typesColon is whether the key of the line is typed into the focused view.
+// Text areas only type it in insert mode, as in vim, where : opens its
+// command line in normal and visual mode.
+func typesColon(focused tview.Primitive) bool {
+	if area, ok := focused.(*TextArea); ok {
+		return area.VimMode() == VimModeInsert
+	}
+	return isTextEntry(focused)
+}
+
 // HandleEvent opens the line with its key outside the views text is typed
 // into, and hides what a command showed on the next key. It returns the event
 // to pass on, which is nil when the line was opened.
@@ -111,7 +121,7 @@ func (inst *CommandLine) HandleEvent(event *tcell.EventKey, focused tview.Primit
 	if inst.showing {
 		inst.hide()
 	}
-	if inst.open || isTextEntry(focused) {
+	if inst.open || typesColon(focused) {
 		return event
 	}
 	if event.Key() == tcell.KeyRune && event.Rune() == APP_KEY_BINDINGS.CommandLine &&
