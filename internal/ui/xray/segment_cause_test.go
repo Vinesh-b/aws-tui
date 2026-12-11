@@ -45,9 +45,9 @@ func TestSegmentTree__ExceptionsShowTheirStackUnderTheSegmentThatRecordedThem(t 
 		{"payments.internal", "503 Service Unavailable"},
 	})
 	assertRows(t, tree.rows(), []core.TableRow{
-		{"orders", "████████████████████ 1.00s"},
-		{"  DynamoDB", "··████████·········· aws PutItem, 400ms, error, exception"},
-		{"  payments.internal", "··········████████·· remote, 400ms, fault, exception"},
+		{"  orders", "████████████████████ 1.00s"},
+		{"●   DynamoDB", "··████████·········· aws PutItem, 400ms, error, exception"},
+		{"●   payments.internal", "··········████████·· remote, 400ms, fault, exception"},
 	})
 }
 
@@ -64,9 +64,10 @@ func TestSegmentTree__CauseGivenAsAnIdPointsToTheSegmentWithTheException(t *test
 	// The segments keep their names and times, which they would lose if a
 	// cause of this form failed the reading of the document
 	assertRows(t, tree.rows(), []core.TableRow{
-		{"orders", "████████████████████ 1.00s, fault, exception"},
-		{"  DynamoDB", "····████············ 200ms, exception"},
-		{"worker", "██████████·········· 500ms, exception"},
+		// The fault of orders started at the exception DynamoDB recorded
+		{"↑ orders", "████████████████████ 1.00s, fault, exception"},
+		{"●   DynamoDB", "····████············ 200ms, exception"},
+		{"  worker", "██████████·········· 500ms, exception"},
 	})
 	assertRows(t, tree.exceptionRows(), []core.TableRow{
 		{"orders", "see DynamoDB: ThrottlingException: Rate exceeded"},
@@ -129,7 +130,7 @@ func TestSegmentTree__CauseOfAnotherFormIsLeftOutWithoutLosingTheSegment(t *test
 			segmentOf("s1", `{"id":"s1","name":"orders","start_time":1,"end_time":2,"cause":`+cause+`}`),
 		})
 
-		if got, want := tree.rows(), []core.TableRow{{"orders", "████████████████████ 1.00s"}}; !slices.EqualFunc(got, want, slices.Equal) {
+		if got, want := tree.rows(), []core.TableRow{{"  orders", "████████████████████ 1.00s"}}; !slices.EqualFunc(got, want, slices.Equal) {
 			t.Errorf("cause %s: rows = %q, want the segment with its name and times, and no exception", cause, got)
 		}
 		if got := tree.exceptionRows(); len(got) != 0 {
@@ -195,7 +196,7 @@ func TestTracesPage__ExceptionsOfTheSegmentsAreShownAfterThem(t *testing.T) {
 		{"Resources"},
 		{"ARN", "arn:aws:lambda:us-east-1:123456789012:function:orders"},
 		{"Segments"},
-		{"orders", "████████████████████ 1.00s, fault, exception"},
+		{"● orders", "████████████████████ 1.00s, fault, exception"},
 		{"Exceptions"},
 		{"orders", "KeyError: 'sku'"},
 		{"", "  at handler (app.py:7)"},

@@ -66,7 +66,7 @@ func (inst *TraceSegmentsTable) populateSegmentsTable() {
 			status = append([]string{code}, status...)
 		}
 		tableData = append(tableData, core.TableRow{
-			row.indentedName(),
+			inst.tree.name(row),
 			time,
 			inst.tree.bar(document, segmentsTimelineWidth),
 			strings.Join(status, ", "),
@@ -81,6 +81,18 @@ func (inst *TraceSegmentsTable) populateSegmentsTable() {
 	}
 	inst.SetData(tableData, rows, 0)
 	inst.Select(1, 0)
+}
+
+// SelectSegment selects the row of the segment, and keeps the selection
+// where it is when the segment is not listed
+func (inst *TraceSegmentsTable) SelectSegment(document *segmentDocument) {
+	for idx, row := range inst.tree.list() {
+		if row.document == document {
+			inst.selected = row
+			inst.Select(idx+1, 0)
+			return
+		}
+	}
 }
 
 // SetTree shows the segments of the tree, with the first selected

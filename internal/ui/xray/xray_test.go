@@ -206,9 +206,9 @@ func TestTracesPage__SelectingATraceShowsItThenItsSegments(t *testing.T) {
 		{"Resources"},
 		{"ARN", "arn:aws:lambda:us-east-1:123456789012:function:orders"},
 		{"Segments"},
-		{"s3", ""},
-		{"orders-api", "████████████████████ AWS::ApiGateway::Stage, 1.60s, 502"},
-		{"orders", "···████████████████· AWS::Lambda::Function, 1.25s, fault"},
+		{"  s3", ""},
+		{"  orders-api", "████████████████████ AWS::ApiGateway::Stage, 1.60s, 502"},
+		{"● orders", "···████████████████· AWS::Lambda::Function, 1.25s, fault"},
 		{"HTTP"},
 		{"orders-api", "502"},
 	})
@@ -841,16 +841,18 @@ func TestSegmentTree__ShowsSubsegmentsAndCalledSegmentsUnderTheirCaller(t *testi
 	var got = newSegmentTree(segments).rows()
 
 	var want = []core.TableRow{
-		{"orders-api", "████████████████████ AWS::ApiGateway::Stage, 2.00s, 502"},
-		{"  Lambda", "·██████████████████· 1.80s, fault"},
-		{"    orders", "··████████████████·· AWS::Lambda::Function, 1.60s"},
-		{"      Initialization", "··██················ 200ms"},
-		{"      DynamoDB", "····████████████···· aws, 1.20s"},
-		{"        marshal", "····█··············· 10ms"},
-		{"        DynamoDB", "·····██████████····· AWS::DynamoDB::Table, 1.00s, error, throttle"},
-		{"worker", "in progress"},
-		{"looped", "···················█ 0ms"},
-		{"  looped-sub", ""},
+		// The throttle of the table spread up to the Lambda subsegment, past
+		// the segments between that do not say they failed
+		{"  orders-api", "████████████████████ AWS::ApiGateway::Stage, 2.00s, 502"},
+		{"↑   Lambda", "·██████████████████· 1.80s, fault"},
+		{"      orders", "··████████████████·· AWS::Lambda::Function, 1.60s"},
+		{"        Initialization", "··██················ 200ms"},
+		{"        DynamoDB", "····████████████···· aws, 1.20s"},
+		{"          marshal", "····█··············· 10ms"},
+		{"●         DynamoDB", "·····██████████····· AWS::DynamoDB::Table, 1.00s, error, throttle"},
+		{"  worker", "in progress"},
+		{"  looped", "···················█ 0ms"},
+		{"    looped-sub", ""},
 	}
 	if !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("rows =\n%s\nwant\n%s", formatRows(got), formatRows(want))
@@ -862,7 +864,7 @@ func TestSegmentTree__SegmentsAtOneInstantFillTheBar(t *testing.T) {
 		segmentOf("s1", `{"id":"s1","name":"instant","start_time":5,"end_time":5}`),
 	}).rows()
 
-	if want := (core.TableRow{"instant", "████████████████████ 0ms"}); len(got) != 1 || !slices.Equal(got[0], want) {
+	if want := (core.TableRow{"  instant", "████████████████████ 0ms"}); len(got) != 1 || !slices.Equal(got[0], want) {
 		t.Errorf("rows = %q, want %q", got, want)
 	}
 }
@@ -1445,11 +1447,11 @@ func TestTraceIdView__EnteredTraceIdOpensTheTraceThatIsNotListed(t *testing.T) {
 		{"orders-api", "AWS::ApiGateway::Stage"},
 		{"orders", "AWS::Lambda::Function"},
 		{"Segments"},
-		{"bad", ""},
-		{"orders-api", "████████████████████ AWS::ApiGateway::Stage, 1.60s, 502"},
-		{"  Lambda", ""},
-		{"    orders", "···████████████████· AWS::Lambda::Function, 1.25s, fault"},
-		{"orders", "······█············· AWS::Lambda::Function, 100ms, error, throttle"},
+		{"  bad", ""},
+		{"  orders-api", "████████████████████ AWS::ApiGateway::Stage, 1.60s, 502"},
+		{"    Lambda", ""},
+		{"●     orders", "···████████████████· AWS::Lambda::Function, 1.25s, fault"},
+		{"● orders", "······█············· AWS::Lambda::Function, 100ms, error, throttle"},
 		{"HTTP"},
 		{"orders-api", "POST https://api.example.com/orders 502"},
 	})
@@ -1823,7 +1825,7 @@ func TestSegmentTree__DataOfAnyShapeIsShownWithTheSegment(t *testing.T) {
 			`"metadata":{"default":"plain text","counts":[1,2]},"annotations":{"empty":null}}`),
 	})
 
-	if got := tree.rows(); len(got) != 1 || got[0][0] != "orders" {
+	if got := tree.rows(); len(got) != 1 || got[0][0] != "  orders" {
 		t.Errorf("segment rows = %q, want the segment read whatever its metadata is", got)
 	}
 	var want = []core.TableRow{

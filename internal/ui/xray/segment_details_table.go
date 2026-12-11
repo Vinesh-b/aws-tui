@@ -31,6 +31,15 @@ func (inst *SegmentDetailsTable) SetSegment(tree segmentTree, segment *segmentDo
 	inst.populateDetailsTable()
 }
 
+// failureRows are the part the segment plays in the failures of the trace,
+// which are none for a segment that did not fail
+func failureRows(failures failurePaths, document *segmentDocument) []core.TableRow {
+	if description := failures.description(document); description != "" {
+		return []core.TableRow{{"Failure", description}}
+	}
+	return nil
+}
+
 func (inst *SegmentDetailsTable) populateDetailsTable() {
 	var tableData []core.TableRow
 	var document = inst.segment
@@ -51,6 +60,7 @@ func (inst *SegmentDetailsTable) populateDetailsTable() {
 				{"Status", core.FormatOptionalInt(document.Http.Response.Status)},
 				{"Flags", strings.Join(segmentFlags(document), ", ")},
 			},
+			failureRows(inst.tree.failures, document),
 			core.DetailsSection("Exceptions", segmentExceptionRows(document, "Exception", inst.tree.exceptionIndex())...),
 			segmentDataSections(document),
 		)

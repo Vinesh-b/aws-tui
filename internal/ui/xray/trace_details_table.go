@@ -164,6 +164,8 @@ type segmentTree struct {
 	// start and end are the times of the whole trace, which the bars are
 	// drawn within
 	start, end float64
+	// failures are where the failures of the trace started and spread to
+	failures failurePaths
 }
 
 func newSegmentTree(segments []types.Segment) segmentTree {
@@ -216,6 +218,7 @@ func newSegmentTree(segments []types.Segment) segmentTree {
 			tree.roots = append(tree.roots, document)
 		}
 	}
+	tree.failures = newFailurePaths(tree.list(), tree.exceptionIndex())
 	return tree
 }
 
@@ -270,6 +273,12 @@ func (inst segmentRow) indentedName() string {
 	return strings.Repeat("  ", inst.depth) + inst.document.Name
 }
 
+// name is the name of the segment indented under the one it was called from,
+// after the marker of its part in the failures of the trace
+func (inst segmentTree) name(row segmentRow) string {
+	return inst.failures.marker(row.document) + row.indentedName()
+}
+
 // list is the segments in the order they are shown
 func (inst segmentTree) list() []segmentRow {
 	var rows []segmentRow
@@ -284,7 +293,7 @@ func (inst segmentTree) list() []segmentRow {
 func (inst segmentTree) rows() []core.TableRow {
 	var rows []core.TableRow
 	for _, row := range inst.list() {
-		rows = append(rows, core.TableRow{row.indentedName(), inst.value(row.document)})
+		rows = append(rows, core.TableRow{inst.name(row), inst.value(row.document)})
 	}
 	return rows
 }

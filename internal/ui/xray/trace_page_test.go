@@ -43,10 +43,10 @@ func newPageTrace(id string) types.Trace {
 
 var pageTraceSegmentRows = []core.TableRow{
 	segmentHeadings,
-	{"orders-api", "2.40s", strings.Repeat("█", 24), "502, fault", ""},
-	{"  orders", "1.50s", strings.Repeat("·", 5) + strings.Repeat("█", 15) + strings.Repeat("·", 4), "", ""},
-	{"    DynamoDB", "600ms", strings.Repeat("·", 10) + strings.Repeat("█", 6) + strings.Repeat("·", 8), "400, error, exception", "aws PutItem"},
-	{"    orders-db", "100ms", strings.Repeat("·", 16) + "█" + strings.Repeat("·", 7), "", "remote"},
+	{"↑ orders-api", "2.40s", strings.Repeat("█", 24), "502, fault", ""},
+	{"    orders", "1.50s", strings.Repeat("·", 5) + strings.Repeat("█", 15) + strings.Repeat("·", 4), "", ""},
+	{"●     DynamoDB", "600ms", strings.Repeat("·", 10) + strings.Repeat("█", 6) + strings.Repeat("·", 8), "400, error, exception", "aws PutItem"},
+	{"      orders-db", "100ms", strings.Repeat("·", 16) + "█" + strings.Repeat("·", 7), "", "remote"},
 }
 
 func newTracePageTest(t *testing.T, api *xrayfake.Api) *TracePageView {
@@ -57,31 +57,42 @@ func newTracePageTest(t *testing.T, api *xrayfake.Api) *TracePageView {
 	return view
 }
 
-func TestTracePage__OpeningATraceLoadsItAndShowsItsSegments(t *testing.T) {
+func TestTracePage__OpeningATraceLoadsItAndSelectsWhereItsFailureStarted(t *testing.T) {
 	var api = xrayfake.New(xrayfake.WithTrace(newPageTrace("t1")))
 	var view = newTracePageTest(t, api)
 	var app = view.serviceCtx.App
 
 	uitest.OnUI(t, app, func() { view.OpenTrace(newSummary("t1", "/orders", 30), nil) })
 
-	uitest.Eventually(t, app, func() bool { return view.SegmentsTable.GetCellText(4, 0) == "    orders-db" },
+	uitest.Eventually(t, app, func() bool { return view.SegmentsTable.GetCellText(4, 0) == "      orders-db" },
 		"the segments of the trace to be shown")
 	uitest.OnUI(t, app, func() {
 		uitest.AssertTableRows(t, view.SegmentsTable, pageTraceSegmentRows)
-		// The first segment is selected and shown
+		// The segment the failure started at is selected and shown
+		if got := view.SegmentsTable.GetSelectedSegment().document.Name; got != "DynamoDB" {
+			t.Errorf("segment selected = %q, want DynamoDB", got)
+		}
+		if row, _ := view.SegmentsTable.GetTable().GetSelection(); row != 3 {
+			t.Errorf("row selected = %d, want 3, the row of DynamoDB", row)
+		}
 		uitest.AssertDetailsRows(t, view.SegmentTable.DetailsTable, []core.TableRow{
-			{"Name", "orders-api"},
-			{"ID", "api"},
-			{"Origin", "AWS::ApiGateway::Stage"},
-			{"Call", ""},
-			{"Started", "+0ms"},
-			{"Duration", "2.40s"},
-			{"Status", "502"},
-			{"Flags", "fault"},
-			{"HTTP"},
-			{"Method", "POST"},
-			{"URL", "https://api.example.com/orders"},
-			{"Client IP", "203.0.113.7"},
+			{"Name", "DynamoDB"},
+			{"ID", "sub-put"},
+			{"Origin", ""},
+			{"Call", "aws PutItem"},
+			{"Started", "+1.00s"},
+			{"Duration", "600ms"},
+			{"Status", "400"},
+			{"Flags", "error, exception"},
+			{"Failure", "started here, spread to orders-api"},
+			{"Exceptions"},
+			{"Exception", "ConditionalCheckFailedException: The conditional request failed (remote)"},
+			{"", "  at save_order (app/orders.py:88)"},
+			{"Annotations"},
+			{"customer", "c-42"},
+			{"AWS"},
+			{"operation", "PutItem"},
+			{"table_name", "orders"},
 		})
 		if got := view.SummaryTable.GetCellText(0, 1); got != "t1" {
 			t.Errorf("summary trace ID = %q, want t1", got)
@@ -101,27 +112,29 @@ func TestTracePage__SelectingASegmentShowsAllOfItAndNothingOfTheOthers(t *testin
 	var app = view.serviceCtx.App
 	uitest.OnUI(t, app, func() { view.OpenTrace(newSummary("t1", "/orders", 30), &trace) })
 
-	uitest.OnUI(t, app, func() { view.SegmentsTable.Select(3, 0) })
+	uitest.OnUI(t, app, func() { view.SegmentsTable.Select(1, 0) })
 
 	uitest.OnUI(t, app, func() {
 		uitest.AssertDetailsRows(t, view.SegmentTable.DetailsTable, []core.TableRow{
-			{"Name", "DynamoDB"},
-			{"ID", "sub-put"},
-			{"Origin", ""},
-			{"Call", "aws PutItem"},
-			{"Started", "+1.00s"},
-			{"Duration", "600ms"},
-			{"Status", "400"},
-			{"Flags", "error, exception"},
-			{"Exceptions"},
-			{"Exception", "ConditionalCheckFailedException: The conditional request failed (remote)"},
-			{"", "  at save_order (app/orders.py:88)"},
-			{"Annotations"},
-			{"customer", "c-42"},
-			{"AWS"},
-			{"operation", "PutItem"},
-			{"table_name", "orders"},
+			{"Name", "orders-api"},
+			{"ID", "api"},
+			{"Origin", "AWS::ApiGateway::Stage"},
+			{"Call", ""},
+			{"Started", "+0ms"},
+			{"Duration", "2.40s"},
+			{"Status", "502"},
+			{"Flags", "fault"},
+			{"Failure", "from DynamoDB"},
+			{"HTTP"},
+			{"Method", "POST"},
+			{"URL", "https://api.example.com/orders"},
+			{"Client IP", "203.0.113.7"},
 		})
+	})
+
+	uitest.OnUI(t, app, func() { view.SegmentsTable.Select(3, 0) })
+
+	uitest.OnUI(t, app, func() {
 		// The document is of the segment, without the segments under it
 		var document = view.DocumentView.GetText()
 		if !strings.Contains(document, `"operation": "PutItem"`) || strings.Contains(document, "orders-db") {
@@ -149,6 +162,29 @@ func TestTracePage__SelectingASegmentShowsAllOfItAndNothingOfTheOthers(t *testin
 	})
 }
 
+func TestTracePage__TraceWithoutFailuresOpensOnItsFirstSegment(t *testing.T) {
+	var trace = types.Trace{Id: aws.String("t1"), Segments: []types.Segment{
+		segmentOf("api", `{"id":"api","name":"orders-api","start_time":1,"end_time":2,"subsegments":[`+
+			`{"id":"sub","name":"DynamoDB","start_time":1.2,"end_time":1.4}]}`),
+	}}
+	var view = newTracePageTest(t, xrayfake.New())
+	var app = view.serviceCtx.App
+
+	uitest.OnUI(t, app, func() { view.OpenTrace(newSummary("t1", "/orders", 30), &trace) })
+
+	uitest.OnUI(t, app, func() {
+		if got := view.SegmentsTable.GetSelectedSegment().document.Name; got != "orders-api" {
+			t.Errorf("segment selected = %q, want orders-api", got)
+		}
+		if got := view.SegmentTable.GetCellText(0, 1); got != "orders-api" {
+			t.Errorf("segment shown = %q, want orders-api", got)
+		}
+		if got := view.SegmentsTable.GetCellText(1, 0); got != "  orders-api" {
+			t.Errorf("first row = %q, want no marker", got)
+		}
+	})
+}
+
 func TestTracePage__TraceThatLoadsAfterAnotherIsOpenedIsNotShown(t *testing.T) {
 	var second = newTrace("t2")
 	var api = xrayfake.New(xrayfake.WithTrace(newPageTrace("t1")))
@@ -164,7 +200,7 @@ func TestTracePage__TraceThatLoadsAfterAnotherIsOpenedIsNotShown(t *testing.T) {
 
 	uitest.Consistently(t, app, 2*core.SelectionLoadDelay, func() bool {
 		// t2 has three segments, the first of which is not json
-		return view.SegmentsTable.GetCellText(1, 0) == "s3" && view.SegmentsTable.GetCellText(4, 0) == "" &&
+		return view.SegmentsTable.GetCellText(1, 0) == "  s3" && view.SegmentsTable.GetCellText(4, 0) == "" &&
 			view.SummaryTable.GetCellText(0, 1) == "t2"
 	}, "the segments of t2 to stay")
 }
@@ -177,7 +213,7 @@ func TestTracePage__ResetLoadsTheTraceAgain(t *testing.T) {
 		view.OpenTrace(newSummary("t1", "/orders", 30), nil)
 		app.SetFocus(view.SegmentsTable)
 	})
-	uitest.Eventually(t, app, func() bool { return view.SegmentsTable.GetCellText(4, 0) == "    orders-db" },
+	uitest.Eventually(t, app, func() bool { return view.SegmentsTable.GetCellText(4, 0) == "      orders-db" },
 		"the segments of the trace to be shown")
 
 	uitest.PressRune(t, app, core.APP_KEY_BINDINGS.Reset)

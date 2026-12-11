@@ -190,6 +190,10 @@ func (inst *TracePageView) showTrace(trace *types.Trace) {
 
 	inst.SegmentsTable.SetTitleExtra(traceId)
 	inst.SegmentsTable.SetTree(inst.tree)
+	// A failing trace opens on where its failure started
+	if origin := inst.tree.failures.first; origin != nil {
+		inst.SegmentsTable.SelectSegment(origin)
+	}
 	inst.showSegment()
 }
 

@@ -67,6 +67,15 @@ func (inst *segmentCause) recorded() bool {
 	return inst != nil && (inst.ExceptionId != "" || len(inst.Exceptions) > 0)
 }
 
+// exceptionId is the ID of the exception another segment recorded that the
+// cause is, which is empty for a cause of its own or none
+func (inst *segmentCause) exceptionId() string {
+	if inst == nil {
+		return ""
+	}
+	return inst.ExceptionId
+}
+
 // recordedException is an exception with the segment that recorded it
 type recordedException struct {
 	segment   *segmentDocument
