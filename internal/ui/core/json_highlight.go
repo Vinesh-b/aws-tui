@@ -94,11 +94,31 @@ func runeDisplayWidth(r rune) int {
 	return uniseg.StringWidth(string(r))
 }
 
+// SyntaxSpan colours the runes [Start, End) of a line
+type SyntaxSpan struct {
+	Start, End int
+	Colour     tcell.Color
+}
+
+// SyntaxLexer finds the spans to colour in one line of text. Each line is
+// lexed on its own, so tokens cannot span lines.
+type SyntaxLexer func(line []rune) []SyntaxSpan
+
+func lexJsonSpans(line []rune) []SyntaxSpan {
+	var tokens = lexJsonLine(line)
+	var spans = make([]SyntaxSpan, 0, len(tokens))
+	for _, token := range tokens {
+		spans = append(spans, SyntaxSpan{token.start, token.end, jsonTokenColours[token.kind]})
+	}
+	return spans
+}
+
 // syntaxTextArea recolours the cells of a text area after it has drawn them.
-// Only the visible lines are lexed, and nothing is done unless highlighting is
-// enabled. Rows map directly to lines, so highlighting turns line wrapping off.
+// Only the visible lines are lexed, and nothing is done unless there is a
+// lexer. Rows map directly to lines, so highlighting turns line wrapping off.
 type syntaxTextArea struct {
 	*tview.TextArea
+	lexer            SyntaxLexer
 	jsonHighlighting bool
 	lines            []string
 }
@@ -107,9 +127,11 @@ func newSyntaxTextArea() *syntaxTextArea {
 	return &syntaxTextArea{TextArea: tview.NewTextArea()}
 }
 
-func (inst *syntaxTextArea) setJsonHighlighting(enabled bool) {
-	inst.jsonHighlighting = enabled
-	if enabled {
+// setLexer colours the text with the lexer, or not at all when it is nil
+func (inst *syntaxTextArea) setLexer(lexer SyntaxLexer) {
+	inst.lexer = lexer
+	inst.jsonHighlighting = false
+	if lexer != nil {
 		inst.TextArea.SetWrap(false)
 		inst.lines = strings.Split(inst.TextArea.GetText(), "\n")
 	} else {
@@ -118,28 +140,37 @@ func (inst *syntaxTextArea) setJsonHighlighting(enabled bool) {
 	}
 }
 
+func (inst *syntaxTextArea) setJsonHighlighting(enabled bool) {
+	if enabled {
+		inst.setLexer(lexJsonSpans)
+	} else {
+		inst.setLexer(nil)
+	}
+	inst.jsonHighlighting = enabled
+}
+
 // refreshLines lexes the current text, for text that is edited
 func (inst *syntaxTextArea) refreshLines() {
-	if inst.jsonHighlighting {
+	if inst.lexer != nil {
 		inst.lines = strings.Split(inst.TextArea.GetText(), "\n")
 	}
 }
 
 func (inst *syntaxTextArea) setText(text string, cursorAtTheEnd bool) {
 	inst.TextArea.SetText(text, cursorAtTheEnd)
-	if inst.jsonHighlighting {
+	if inst.lexer != nil {
 		inst.lines = strings.Split(text, "\n")
 	}
 }
 
 func (inst *syntaxTextArea) Draw(screen tcell.Screen) {
 	inst.TextArea.Draw(screen)
-	if inst.jsonHighlighting {
-		inst.paintJson(screen)
+	if inst.lexer != nil {
+		inst.paintSyntax(screen)
 	}
 }
 
-func (inst *syntaxTextArea) paintJson(screen tcell.Screen) {
+func (inst *syntaxTextArea) paintSyntax(screen tcell.Screen) {
 	var x, y, width, height = inst.GetInnerRect()
 	var rowOffset, colOffset = inst.GetOffset()
 
@@ -147,11 +178,11 @@ func (inst *syntaxTextArea) paintJson(screen tcell.Screen) {
 		var line = []rune(inst.lines[rowOffset+row])
 		var col, idx = 0, 0
 
-		for _, span := range lexJsonLine(line) {
-			for ; idx < span.start; idx++ {
+		for _, span := range inst.lexer(line) {
+			for ; idx < span.Start; idx++ {
 				col += runeDisplayWidth(line[idx])
 			}
-			for ; idx < span.end; idx++ {
+			for ; idx < span.End; idx++ {
 				var runeWidth = runeDisplayWidth(line[idx])
 				var screenCol = x + col - colOffset
 				col += runeWidth
@@ -160,7 +191,7 @@ func (inst *syntaxTextArea) paintJson(screen tcell.Screen) {
 					continue
 				}
 				var str, style, _ = screen.Get(screenCol, y+row)
-				screen.Put(screenCol, y+row, str, style.Foreground(jsonTokenColours[span.kind]))
+				screen.Put(screenCol, y+row, str, style.Foreground(span.Colour))
 			}
 			if x+col-colOffset >= x+width {
 				break

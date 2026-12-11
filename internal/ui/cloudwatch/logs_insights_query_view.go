@@ -52,7 +52,7 @@ type InsightsQueryInputView struct {
 	ErrorMessageCallback func(text string, a ...any)
 
 	appCtx         *core.AppContext
-	queryTextArea  *tview.TextArea
+	queryTextArea  *core.TextArea
 	rangeDropDown  *core.DropDown
 	startDateInput *core.DateTimeInputField
 	endDateInput   *core.DateTimeInputField
@@ -74,7 +74,7 @@ func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputV
 		ErrorMessageCallback: func(text string, a ...any) {},
 
 		appCtx:         appContext,
-		queryTextArea:  tview.NewTextArea(),
+		queryTextArea:  core.NewTextArea("Query", appContext),
 		rangeDropDown:  core.NewDropDown(appContext.Theme),
 		startDateInput: core.NewDateTimeInputField(appContext.Theme),
 		endDateInput:   core.NewDateTimeInputField(appContext.Theme),
@@ -115,12 +115,8 @@ func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputV
 			1, 0, false,
 		)
 
-	view.queryTextArea.SetClipboard(appContext.CopyText, appContext.PasteText)
 	view.queryTextArea.SetSelectedStyle(appContext.Theme.GetFocusFormItemStyle())
-	view.queryTextArea.
-		SetTitle("Query").
-		SetTitleAlign(tview.AlignLeft).
-		SetBorder(true)
+	view.queryTextArea.SetSyntaxHighlighting(lexInsightsSpans)
 
 	view.startDateInput.SetLabel("Start ")
 	view.endDateInput.SetLabel("End ")

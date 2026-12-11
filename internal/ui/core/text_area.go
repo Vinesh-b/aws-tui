@@ -54,6 +54,17 @@ func (inst *TextArea) SetJsonHighlighting(enabled bool) {
 	}
 }
 
+// SetSyntaxHighlighting colours the spans the lexer finds as the text is
+// typed, or turns highlighting off when it is nil. It turns line wrapping off.
+func (inst *TextArea) SetSyntaxHighlighting(lexer SyntaxLexer) {
+	inst.syntaxTextArea.setLexer(lexer)
+	if lexer != nil {
+		inst.syntaxTextArea.TextArea.SetChangedFunc(inst.syntaxTextArea.refreshLines)
+	} else {
+		inst.syntaxTextArea.TextArea.SetChangedFunc(nil)
+	}
+}
+
 func (inst *TextArea) JsonHighlighting() bool {
 	return inst.syntaxTextArea.jsonHighlighting
 }
