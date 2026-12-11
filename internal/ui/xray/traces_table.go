@@ -125,7 +125,8 @@ func NewTracesTable(
 	table.showRange(table.window())
 	table.HelpView.View.
 		AddRune(core.APP_KEY_BINDINGS.TimeRange, "Show the traces of the next time range").
-		AddRune(core.APP_KEY_BINDINGS.TableQuery, "Query the logs of the trace with Logs Insights")
+		AddRune(core.APP_KEY_BINDINGS.TableQuery, "Query the logs of the trace with Logs Insights").
+		AddKey(core.APP_KEY_BINDINGS.Done, "Open the trace with all of each segment")
 	table.populateTracesTable(nil, true)
 	table.SetSelectionChangedFunc(func(row, column int) {})
 	table.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey { return event })

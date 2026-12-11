@@ -1293,7 +1293,7 @@ func TestHomeView__OpeningASamplingRuleShowsItsPage(t *testing.T) {
 		if got := root.CurrentServicePage(); got != "Sampling Rules" {
 			t.Errorf("page = %q, want Sampling Rules", got)
 		}
-		if got := root.ServicePages(); !slices.Equal(got, []string{"Traces", "Analytics", "Service Map", "Sampling Rules"}) {
+		if got := root.ServicePages(); !slices.Equal(got, []string{"Traces", "Trace", "Analytics", "Service Map", "Sampling Rules"}) {
 			t.Errorf("pages = %q", got)
 		}
 	})

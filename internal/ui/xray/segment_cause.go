@@ -131,99 +131,105 @@ func (inst segmentTree) exceptionIndex() map[string]recordedException {
 }
 
 // exceptionRows are the exceptions of the segments, in the order the segments
-// are shown. Each exception has its stack under it and the exceptions behind
-// it after that. A segment whose cause is an exception of another segment
-// names that segment rather than showing the exception again.
+// are shown, each segment named on its first row
 func (inst segmentTree) exceptionRows() []core.TableRow {
 	var index = inst.exceptionIndex()
 	var rows []core.TableRow
-
 	inst.walk(func(document *segmentDocument, depth int) {
-		var cause = document.Cause
-		if !cause.recorded() {
-			return
-		}
-		// The segment is named on its first row only
-		var label = document.Name
-		var add = func(value string) {
-			rows = append(rows, core.TableRow{label, value})
-			label = ""
-		}
-
-		if cause.ExceptionId != "" {
-			if recorded, found := index[cause.ExceptionId]; found && recorded.segment != document {
-				add("see " + recorded.segment.Name + ": " + exceptionText(recorded.exception))
-			} else if found {
-				add(exceptionText(recorded.exception))
-			} else {
-				add("exception " + cause.ExceptionId)
-			}
-			return
-		}
-
-		// The exceptions behind another of the segment are shown under it
-		// rather than on their own
-		var causes = map[string]bool{}
-		for _, exception := range cause.Exceptions {
-			if exception.Cause != "" {
-				causes[exception.Cause] = true
-			}
-		}
-		var shown = map[string]bool{}
-
-		var addStack = func(exception segmentException) {
-			var frames = exception.Stack[:min(len(exception.Stack), stackFramesShown)]
-			for _, frame := range frames {
-				add("  " + frameText(frame, cause.WorkingDirectory))
-			}
-			if more := len(exception.Stack) - len(frames) + exception.Truncated; more > 0 {
-				add(fmt.Sprintf("  … %d more frames", more))
-			}
-			if exception.Skipped > 0 {
-				add(fmt.Sprintf("  … %d exceptions left out", exception.Skipped))
-			}
-		}
-
-		var addChain = func(exception segmentException) {
-			if exception.Id != "" {
-				shown[exception.Id] = true
-			}
-			add(exceptionText(exception))
-			addStack(exception)
-
-			// The chain is followed until it leaves the trace or comes back
-			// to an exception already shown
-			for next := exception.Cause; next != "" && !shown[next]; {
-				shown[next] = true
-				var recorded, found = index[next]
-				switch {
-				case !found:
-					add("  caused by: exception " + next)
-					next = ""
-				case recorded.segment != document:
-					add("  caused by: see " + recorded.segment.Name + ": " + exceptionText(recorded.exception))
-					next = ""
-				default:
-					add("  caused by: " + exceptionText(recorded.exception))
-					addStack(recorded.exception)
-					next = recorded.exception.Cause
-				}
-			}
-		}
-
-		// Exceptions that are only behind others are shown under them, and
-		// then any left, which are those whose causes lead back to themselves
-		for _, exception := range cause.Exceptions {
-			if exception.Id == "" || !causes[exception.Id] && !shown[exception.Id] {
-				addChain(exception)
-			}
-		}
-		for _, exception := range cause.Exceptions {
-			if exception.Id != "" && !shown[exception.Id] {
-				addChain(exception)
-			}
-		}
+		rows = append(rows, segmentExceptionRows(document, document.Name, index)...)
 	})
+	return rows
+}
 
+// segmentExceptionRows are the exceptions of the segment, with label on the
+// first row. Each exception has its stack under it and the exceptions behind
+// it after that. A segment whose cause is an exception of another segment
+// names that segment rather than showing the exception again.
+func segmentExceptionRows(
+	document *segmentDocument, label string, index map[string]recordedException,
+) []core.TableRow {
+	var cause = document.Cause
+	if !cause.recorded() {
+		return nil
+	}
+	var rows []core.TableRow
+	var add = func(value string) {
+		rows = append(rows, core.TableRow{label, value})
+		label = ""
+	}
+
+	if cause.ExceptionId != "" {
+		if recorded, found := index[cause.ExceptionId]; found && recorded.segment != document {
+			add("see " + recorded.segment.Name + ": " + exceptionText(recorded.exception))
+		} else if found {
+			add(exceptionText(recorded.exception))
+		} else {
+			add("exception " + cause.ExceptionId)
+		}
+		return rows
+	}
+
+	// The exceptions behind another of the segment are shown under it
+	// rather than on their own
+	var causes = map[string]bool{}
+	for _, exception := range cause.Exceptions {
+		if exception.Cause != "" {
+			causes[exception.Cause] = true
+		}
+	}
+	var shown = map[string]bool{}
+
+	var addStack = func(exception segmentException) {
+		var frames = exception.Stack[:min(len(exception.Stack), stackFramesShown)]
+		for _, frame := range frames {
+			add("  " + frameText(frame, cause.WorkingDirectory))
+		}
+		if more := len(exception.Stack) - len(frames) + exception.Truncated; more > 0 {
+			add(fmt.Sprintf("  … %d more frames", more))
+		}
+		if exception.Skipped > 0 {
+			add(fmt.Sprintf("  … %d exceptions left out", exception.Skipped))
+		}
+	}
+
+	var addChain = func(exception segmentException) {
+		if exception.Id != "" {
+			shown[exception.Id] = true
+		}
+		add(exceptionText(exception))
+		addStack(exception)
+
+		// The chain is followed until it leaves the trace or comes back
+		// to an exception already shown
+		for next := exception.Cause; next != "" && !shown[next]; {
+			shown[next] = true
+			var recorded, found = index[next]
+			switch {
+			case !found:
+				add("  caused by: exception " + next)
+				next = ""
+			case recorded.segment != document:
+				add("  caused by: see " + recorded.segment.Name + ": " + exceptionText(recorded.exception))
+				next = ""
+			default:
+				add("  caused by: " + exceptionText(recorded.exception))
+				addStack(recorded.exception)
+				next = recorded.exception.Cause
+			}
+		}
+	}
+
+	// Exceptions that are only behind others are shown under them, and
+	// then any left, which are those whose causes lead back to themselves
+	for _, exception := range cause.Exceptions {
+		if exception.Id == "" || !causes[exception.Id] && !shown[exception.Id] {
+			addChain(exception)
+		}
+	}
+	for _, exception := range cause.Exceptions {
+		if exception.Id != "" && !shown[exception.Id] {
+			addChain(exception)
+		}
+	}
 	return rows
 }

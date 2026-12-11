@@ -27,6 +27,62 @@ func dataValue(value any) string {
 	return string(encoded)
 }
 
+// keyedRows are the values in the order of their keys, each labelled by its
+// key
+func keyedRows(values map[string]any, label func(key string) string) []core.TableRow {
+	var rows []core.TableRow
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		rows = append(rows, core.TableRow{label(key), dataValue(values[key])})
+	}
+	return rows
+}
+
+// awsRows are the fields of the aws block of a segment, without the one that
+// names the X-Ray SDK
+func awsRows(document *segmentDocument, label func(key string) string) []core.TableRow {
+	var fields = maps.Clone(document.Aws)
+	delete(fields, sdkInfoKey)
+	return keyedRows(fields, label)
+}
+
+// segmentDataSections are the HTTP request, whose status is shown with the
+// segment, the SQL query, annotations, metadata
+// and aws block of one segment, each labelled by its key alone
+func segmentDataSections(document *segmentDocument) []core.TableRow {
+	var key = func(key string) string { return key }
+
+	var request = document.Http.Request
+	var http []core.TableRow
+	for _, row := range []core.TableRow{
+		{"Method", request.Method},
+		{"URL", request.Url},
+		{"Client IP", request.ClientIp},
+	} {
+		if row[1] != "" {
+			http = append(http, row)
+		}
+	}
+
+	var sql []core.TableRow
+	if document.Sql.SanitizedQuery != "" {
+		sql = []core.TableRow{{"Query", document.Sql.SanitizedQuery}}
+		if document.Sql.DatabaseType != "" {
+			sql = append(sql, core.TableRow{"Database", document.Sql.DatabaseType})
+		}
+		if document.Sql.Url != "" {
+			sql = append(sql, core.TableRow{"URL", document.Sql.Url})
+		}
+	}
+
+	return slices.Concat(
+		core.DetailsSection("HTTP", http...),
+		core.DetailsSection("SQL", sql...),
+		core.DetailsSection("Annotations", keyedRows(document.Annotations, key)...),
+		core.DetailsSection("Metadata", keyedRows(document.Metadata, key)...),
+		core.DetailsSection("AWS", awsRows(document, key)...),
+	)
+}
+
 // dataLabel names a value of a segment by the segment and the key
 func dataLabel(document *segmentDocument, key string) string {
 	return document.Name + ": " + key
@@ -65,17 +121,10 @@ func sqlQuery(document *segmentDocument) string {
 func (inst segmentTree) dataSections() []core.TableRow {
 	var annotations, metadata, awsFields, requests, queries []core.TableRow
 	inst.walk(func(document *segmentDocument, depth int) {
-		for _, key := range slices.Sorted(maps.Keys(document.Annotations)) {
-			annotations = append(annotations, core.TableRow{dataLabel(document, key), dataValue(document.Annotations[key])})
-		}
-		for _, namespace := range slices.Sorted(maps.Keys(document.Metadata)) {
-			metadata = append(metadata, core.TableRow{dataLabel(document, namespace), dataValue(document.Metadata[namespace])})
-		}
-		for _, key := range slices.Sorted(maps.Keys(document.Aws)) {
-			if key != sdkInfoKey {
-				awsFields = append(awsFields, core.TableRow{dataLabel(document, key), dataValue(document.Aws[key])})
-			}
-		}
+		var label = func(key string) string { return dataLabel(document, key) }
+		annotations = append(annotations, keyedRows(document.Annotations, label)...)
+		metadata = append(metadata, keyedRows(document.Metadata, label)...)
+		awsFields = append(awsFields, awsRows(document, label)...)
 		if call := httpCall(document); call != "" {
 			requests = append(requests, core.TableRow{document.Name, call})
 		}

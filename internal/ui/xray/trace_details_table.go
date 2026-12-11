@@ -58,6 +58,88 @@ type segmentDocument struct {
 		Url            string `json:"url"`
 	} `json:"sql"`
 	Subsegments []*segmentDocument `json:"subsegments"`
+	// raw is the json of the document as it was given, with its subsegments
+	raw []byte
+}
+
+// UnmarshalJSON reads the document and keeps its json, which the trace page
+// shows
+func (inst *segmentDocument) UnmarshalJSON(data []byte) error {
+	// plain has the fields without this method, so reading it does not recurse
+	type plain segmentDocument
+	var document plain
+	if err := json.Unmarshal(data, &document); err != nil {
+		return err
+	}
+	*inst = segmentDocument(document)
+	inst.raw = slices.Clone(data)
+	return nil
+}
+
+// documentJson is the json of the segment without its subsegments, which are
+// shown on their own, and is empty for a segment that was not json
+func documentJson(document *segmentDocument) string {
+	var fields map[string]any
+	if document == nil || json.Unmarshal(document.raw, &fields) != nil {
+		return ""
+	}
+	delete(fields, "subsegments")
+	var encoded, err = json.Marshal(fields)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+// segmentCall is the kind of call a segment made, "aws" or "remote", with the
+// AWS operation it called
+func segmentCall(document *segmentDocument) string {
+	return strings.TrimSpace(document.Namespace + " " + awsOperation(document))
+}
+
+// segmentDuration is how long the segment took, which is empty for one
+// without both of its times
+func segmentDuration(document *segmentDocument) string {
+	if document.StartTime == nil || document.EndTime == nil {
+		return ""
+	}
+	var duration = *document.EndTime - *document.StartTime
+	return formatSeconds(&duration)
+}
+
+// segmentFlags are what went wrong with the segment, and whether it is still
+// running
+func segmentFlags(document *segmentDocument) []string {
+	var flags []string
+	for _, flag := range []struct {
+		set  bool
+		name string
+	}{
+		{document.Fault, "fault"},
+		{document.Error, "error"},
+		{document.Throttle, "throttle"},
+		{document.InProgress, "in progress"},
+		{document.Cause.recorded(), "exception"},
+	} {
+		if flag.set {
+			flags = append(flags, flag.name)
+		}
+	}
+	return flags
+}
+
+// segmentColour is the colour of a segment by what went wrong with it, as
+// the traces are coloured
+func segmentColour(document *segmentDocument) (tcell.Color, bool) {
+	switch {
+	case document.Fault:
+		return traceFaultColour, true
+	case document.Throttle:
+		return traceThrottleColour, true
+	case document.Error:
+		return traceErrorColour, true
+	}
+	return 0, false
 }
 
 // awsOperation is the operation of the AWS service a subsegment called
@@ -175,14 +257,46 @@ func (inst segmentTree) walk(visit func(document *segmentDocument, depth int)) {
 	}
 }
 
+// segmentRow is a segment as the lists show it, with how deep it is under the
+// segment it was called from
+type segmentRow struct {
+	document *segmentDocument
+	depth    int
+}
+
+// indentedName is the name of the segment indented under the one it was
+// called from
+func (inst segmentRow) indentedName() string {
+	return strings.Repeat("  ", inst.depth) + inst.document.Name
+}
+
+// list is the segments in the order they are shown
+func (inst segmentTree) list() []segmentRow {
+	var rows []segmentRow
+	inst.walk(func(document *segmentDocument, depth int) {
+		rows = append(rows, segmentRow{document, depth})
+	})
+	return rows
+}
+
 // rows are the rows of the segments, each indented under the one it was
 // called from
 func (inst segmentTree) rows() []core.TableRow {
 	var rows []core.TableRow
-	inst.walk(func(document *segmentDocument, depth int) {
-		rows = append(rows, core.TableRow{strings.Repeat("  ", depth) + document.Name, inst.value(document)})
-	})
+	for _, row := range inst.list() {
+		rows = append(rows, core.TableRow{row.indentedName(), inst.value(row.document)})
+	}
 	return rows
+}
+
+// offset is when the segment started after the start of the trace, which is
+// empty for one without a start time
+func (inst segmentTree) offset(document *segmentDocument) string {
+	if document.StartTime == nil {
+		return ""
+	}
+	var offset = *document.StartTime - inst.start
+	return "+" + formatSeconds(&offset)
 }
 
 // value is the bar of when the segment ran within the trace, followed by its
@@ -193,42 +307,28 @@ func (inst segmentTree) value(document *segmentDocument) string {
 	if document.Origin != "" {
 		parts = append(parts, document.Origin)
 	}
-	if call := strings.TrimSpace(document.Namespace + " " + awsOperation(document)); call != "" {
+	if call := segmentCall(document); call != "" {
 		parts = append(parts, call)
 	}
-	if document.StartTime != nil && document.EndTime != nil {
-		var duration = *document.EndTime - *document.StartTime
-		parts = append(parts, formatSeconds(&duration))
+	if duration := segmentDuration(document); duration != "" {
+		parts = append(parts, duration)
 	}
 	if status := core.FormatOptionalInt(document.Http.Response.Status); status != "" {
 		parts = append(parts, status)
 	}
-	for _, flag := range []struct {
-		set  bool
-		name string
-	}{
-		{document.Fault, "fault"},
-		{document.Error, "error"},
-		{document.Throttle, "throttle"},
-		{document.InProgress, "in progress"},
-		{document.Cause.recorded(), "exception"},
-	} {
-		if flag.set {
-			parts = append(parts, flag.name)
-		}
-	}
+	parts = append(parts, segmentFlags(document)...)
 
 	var text = strings.Join(parts, ", ")
-	if bar := inst.bar(document); bar != "" {
+	if bar := inst.bar(document, timelineWidth); bar != "" {
 		return strings.TrimRight(bar+" "+text, " ")
 	}
 	return text
 }
 
-// bar is when the segment ran within the trace, drawn in timelineWidth cells,
-// which is empty for a segment without both of its times. A segment too short
-// for a cell of its own is drawn in one.
-func (inst segmentTree) bar(document *segmentDocument) string {
+// bar is when the segment ran within the trace, drawn in width cells, which
+// is empty for a segment without both of its times. A segment too short for a
+// cell of its own is drawn in one.
+func (inst segmentTree) bar(document *segmentDocument, width int) string {
 	if document.StartTime == nil || document.EndTime == nil {
 		return ""
 	}
@@ -237,17 +337,17 @@ func (inst segmentTree) bar(document *segmentDocument) string {
 		if span <= 0 {
 			return 0
 		}
-		return min(max(int(math.Round((time-inst.start)/span*timelineWidth)), 0), timelineWidth)
+		return min(max(int(math.Round((time-inst.start)/span*float64(width))), 0), width)
 	}
 
 	var from, to = cell(*document.StartTime), cell(*document.EndTime)
 	if span <= 0 {
-		to = timelineWidth
+		to = width
 	}
 	if to <= from {
-		from, to = min(from, timelineWidth-1), min(from, timelineWidth-1)+1
+		from, to = min(from, width-1), min(from, width-1)+1
 	}
-	return strings.Repeat("·", from) + strings.Repeat("█", to-from) + strings.Repeat("·", timelineWidth-to)
+	return strings.Repeat("·", from) + strings.Repeat("█", to-from) + strings.Repeat("·", width-to)
 }
 
 // rootCause is the first exception of the path of a root cause, or what kind
@@ -288,6 +388,52 @@ func rootCauseRows(summary types.TraceSummary) []core.TableRow {
 		}
 	}
 	return rows
+}
+
+// summaryRows are the rows of the summary of a trace, with its root causes,
+// services and resources
+func summaryRows(summary types.TraceSummary) []core.TableRow {
+	var http = traceHttp(summary)
+	var entryPoint = entryPointName(summary)
+	if summary.EntryPoint != nil && summary.EntryPoint.Type != nil {
+		entryPoint = fmt.Sprintf("%s (%s)", entryPoint, aws.ToString(summary.EntryPoint.Type))
+	}
+	var users []string
+	for _, user := range summary.Users {
+		users = append(users, aws.ToString(user.UserName))
+	}
+
+	var tableData = []core.TableRow{
+		{"Trace ID", aws.ToString(summary.Id)},
+		{"Start Time", core.FormatTime(summary.StartTime)},
+		{"Duration", formatSeconds(summary.Duration)},
+		{"Response Time", formatSeconds(summary.ResponseTime)},
+		{"Entry Point", entryPoint},
+		{"Method", aws.ToString(http.HttpMethod)},
+		{"URL", aws.ToString(http.HttpURL)},
+		{"Status", core.FormatOptionalInt(http.HttpStatus)},
+		{"Client IP", aws.ToString(http.ClientIp)},
+		{"Fault", formatBool(summary.HasFault)},
+		{"Error", formatBool(summary.HasError)},
+		{"Throttle", formatBool(summary.HasThrottle)},
+		{"Partial", formatBool(summary.IsPartial)},
+		{"Users", strings.Join(users, ", ")},
+	}
+
+	tableData = append(tableData, core.DetailsSection("Root Causes", rootCauseRows(summary)...)...)
+
+	var services []core.TableRow
+	for _, service := range summary.ServiceIds {
+		services = append(services, core.TableRow{aws.ToString(service.Name), aws.ToString(service.Type)})
+	}
+	tableData = append(tableData, core.DetailsSection("Services", services...)...)
+
+	var resources []core.TableRow
+	for _, resource := range summary.ResourceARNs {
+		resources = append(resources, core.TableRow{"ARN", aws.ToString(resource.ARN)})
+	}
+	tableData = append(tableData, core.DetailsSection("Resources", resources...)...)
+	return tableData
 }
 
 // TraceDetailsTable shows the summary of a trace, which the list holds, and
@@ -335,46 +481,7 @@ func (inst *TraceDetailsTable) populateDetailsTable() {
 
 	if inst.summary.Id != nil {
 		var summary = inst.summary
-		var http = traceHttp(summary)
-		var entryPoint = entryPointName(summary)
-		if summary.EntryPoint != nil && summary.EntryPoint.Type != nil {
-			entryPoint = fmt.Sprintf("%s (%s)", entryPoint, aws.ToString(summary.EntryPoint.Type))
-		}
-		var users []string
-		for _, user := range summary.Users {
-			users = append(users, aws.ToString(user.UserName))
-		}
-
-		tableData = []core.TableRow{
-			{"Trace ID", aws.ToString(summary.Id)},
-			{"Start Time", core.FormatTime(summary.StartTime)},
-			{"Duration", formatSeconds(summary.Duration)},
-			{"Response Time", formatSeconds(summary.ResponseTime)},
-			{"Entry Point", entryPoint},
-			{"Method", aws.ToString(http.HttpMethod)},
-			{"URL", aws.ToString(http.HttpURL)},
-			{"Status", core.FormatOptionalInt(http.HttpStatus)},
-			{"Client IP", aws.ToString(http.ClientIp)},
-			{"Fault", formatBool(summary.HasFault)},
-			{"Error", formatBool(summary.HasError)},
-			{"Throttle", formatBool(summary.HasThrottle)},
-			{"Partial", formatBool(summary.IsPartial)},
-			{"Users", strings.Join(users, ", ")},
-		}
-
-		tableData = append(tableData, core.DetailsSection("Root Causes", rootCauseRows(summary)...)...)
-
-		var services []core.TableRow
-		for _, service := range summary.ServiceIds {
-			services = append(services, core.TableRow{aws.ToString(service.Name), aws.ToString(service.Type)})
-		}
-		tableData = append(tableData, core.DetailsSection("Services", services...)...)
-
-		var resources []core.TableRow
-		for _, resource := range summary.ResourceARNs {
-			resources = append(resources, core.TableRow{"ARN", aws.ToString(resource.ARN)})
-		}
-		tableData = append(tableData, core.DetailsSection("Resources", resources...)...)
+		tableData = summaryRows(summary)
 
 		rawData = summary
 		if inst.trace != nil {

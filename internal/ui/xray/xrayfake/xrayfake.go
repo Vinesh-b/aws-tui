@@ -33,6 +33,8 @@ type Api struct {
 	nextPage int
 	// holds keep the loads of a span waiting until they are released
 	holds map[time.Duration]chan struct{}
+	// traceHolds keep the loads of a trace waiting until they are released
+	traceHolds map[string]chan struct{}
 	// windowsAskedFor are the times and filters of the loads of trace
 	// summaries, in order
 	windowsAskedFor []Window
@@ -111,6 +113,7 @@ func New(options ...Option) *Api {
 		filterPages:  map[string][][]types.TraceSummary{},
 		spanServices: map[time.Duration][]types.Service{},
 		holds:        map[time.Duration]chan struct{}{},
+		traceHolds:   map[string]chan struct{}{},
 	}
 	for _, option := range options {
 		option(f)
@@ -133,6 +136,16 @@ func (f *Api) HoldSpan(span time.Duration) (release func()) {
 	defer f.mtx.Unlock()
 	var hold = make(chan struct{})
 	f.holds[span] = hold
+	return sync.OnceFunc(func() { close(hold) })
+}
+
+// HoldTrace keeps the loads of the trace of the ID waiting from now until
+// release is called
+func (f *Api) HoldTrace(traceId string) (release func()) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	var hold = make(chan struct{})
+	f.traceHolds[traceId] = hold
 	return sync.OnceFunc(func() { close(hold) })
 }
 
@@ -210,8 +223,19 @@ func (f *Api) TracesAskedFor() []string {
 
 func (f *Api) GetTrace(ctx context.Context, traceId string) (types.Trace, error) {
 	f.mtx.Lock()
-	defer f.mtx.Unlock()
 	f.tracesAskedFor = append(f.tracesAskedFor, traceId)
+	var hold = f.traceHolds[traceId]
+	f.mtx.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return types.Trace{}, ctx.Err()
+		}
+	}
+
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
 	if f.err != nil {
 		return types.Trace{}, f.err
 	}

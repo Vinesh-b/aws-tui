@@ -1,0 +1,65 @@
+package xray
+
+import (
+	"slices"
+	"strings"
+
+	"aws-tui/internal/ui/core"
+)
+
+// SegmentDetailsTable shows all of one segment of a trace: when it ran and
+// what it called, its exceptions, request, query and data
+type SegmentDetailsTable struct {
+	*core.DetailsTable
+	tree    segmentTree
+	segment *segmentDocument
+}
+
+func NewSegmentDetailsTable(appCtx *core.AppContext) *SegmentDetailsTable {
+	var table = &SegmentDetailsTable{
+		DetailsTable: core.NewDetailsTable("Segment", appCtx),
+	}
+	table.populateDetailsTable()
+	return table
+}
+
+// SetSegment shows the segment, which is of the tree, and nothing when it is
+// nil
+func (inst *SegmentDetailsTable) SetSegment(tree segmentTree, segment *segmentDocument) {
+	inst.tree = tree
+	inst.segment = segment
+	inst.populateDetailsTable()
+}
+
+func (inst *SegmentDetailsTable) populateDetailsTable() {
+	var tableData []core.TableRow
+	var document = inst.segment
+
+	if document != nil {
+		var duration = segmentDuration(document)
+		if duration == "" && document.InProgress {
+			duration = "in progress"
+		}
+		tableData = slices.Concat(
+			[]core.TableRow{
+				{"Name", document.Name},
+				{"ID", document.Id},
+				{"Origin", document.Origin},
+				{"Call", segmentCall(document)},
+				{"Started", inst.tree.offset(document)},
+				{"Duration", duration},
+				{"Status", core.FormatOptionalInt(document.Http.Response.Status)},
+				{"Flags", strings.Join(segmentFlags(document), ", ")},
+			},
+			core.DetailsSection("Exceptions", segmentExceptionRows(document, "Exception", inst.tree.exceptionIndex())...),
+			segmentDataSections(document),
+		)
+		inst.SetTitleExtra(document.Name)
+	} else {
+		inst.SetTitleExtra("")
+	}
+
+	inst.SetData(tableData)
+	inst.Select(0, 0)
+	inst.ScrollToBeginning()
+}

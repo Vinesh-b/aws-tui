@@ -6,7 +6,9 @@ import (
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/core"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
+	"github.com/aws/aws-sdk-go-v2/service/xray/types"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -117,6 +119,17 @@ func NewTracesPageView(
 	}
 }
 
+// SelectedTrace is the summary of the trace selected in the list, with its
+// segments when the details have loaded them, which they have not when they
+// show a trace opened by its ID
+func (inst *TracesPageView) SelectedTrace() (types.TraceSummary, *types.Trace) {
+	var summary = inst.TracesTable.GetSelectedTrace()
+	if summary.Id == nil || aws.ToString(inst.DetailsTable.Summary().Id) != aws.ToString(summary.Id) {
+		return summary, nil
+	}
+	return summary, inst.DetailsTable.LoadedTrace()
+}
+
 type TraceAnalyticsPageView struct {
 	*core.ServicePageView
 	AnalyticsTable *TraceAnalyticsTable
@@ -223,6 +236,7 @@ func NewSamplingRulesPageView(
 // The pages of the service
 const (
 	xRayPageTraces = iota
+	xRayPageTrace
 	xRayPageAnalytics
 	xRayPageServiceMap
 	xRayPageSamplingRules
@@ -247,6 +261,7 @@ func NewXRayHomeView(appCtx *core.AppContext, api awsapi.XRayApi) core.ServicePa
 			NewTraceDetailsTable(serviceCtx),
 			serviceCtx,
 		)
+		traceView     = NewTracePageView(serviceCtx)
 		analyticsView = NewTraceAnalyticsPageView(
 			NewTraceAnalyticsTable(tracesView.TracesTable, appCtx),
 			NewTraceGroupDetailsTable(appCtx),
@@ -269,11 +284,22 @@ func NewXRayHomeView(appCtx *core.AppContext, api awsapi.XRayApi) core.ServicePa
 
 	serviceRootView.
 		AddAndSwitchToPage("Traces", tracesView, true).
+		AddPage("Trace", traceView, true, true).
 		AddPage("Analytics", analyticsView, true, true).
 		AddPage("Service Map", serviceMapView, true, true).
 		AddPage("Sampling Rules", rulesView, true, true)
 
 	serviceRootView.InitPageNavigation()
+
+	// A trace opens on its own page
+	tracesView.TracesTable.SetSelectedFunc(func(row, column int) {
+		var summary, trace = tracesView.SelectedTrace()
+		if summary.Id == nil {
+			return
+		}
+		traceView.OpenTrace(summary, trace)
+		serviceRootView.ChangePage(xRayPageTrace, nil)
+	})
 
 	// A group shows its traces, found with the filter for it
 	analyticsView.AnalyticsTable.SetSelectedFunc(func(row, column int) {
