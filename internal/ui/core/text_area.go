@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -15,6 +16,7 @@ type TextArea struct {
 	lineCount            int
 	title                string
 	titleExtra           string
+	suggest              func(textBeforeCursor string) string
 }
 
 func NewTextArea(title string, appCtx *AppContext) *TextArea {
@@ -62,6 +64,83 @@ func (inst *TextArea) SetSyntaxHighlighting(lexer SyntaxLexer) {
 		inst.syntaxTextArea.TextArea.SetChangedFunc(inst.syntaxTextArea.refreshLines)
 	} else {
 		inst.syntaxTextArea.TextArea.SetChangedFunc(nil)
+	}
+}
+
+// SetSuggestionFunc shows what suggest returns after the cursor, dimmed, when
+// the cursor is at the end of a line, and Right or End puts it in. suggest is
+// given the text before the cursor, and returns what to add to it, or nothing.
+func (inst *TextArea) SetSuggestionFunc(suggest func(textBeforeCursor string) string) {
+	inst.suggest = suggest
+}
+
+// suggestion is what would be added at the cursor, and where the cursor is.
+// There is none while text is selected or there is text after the cursor on
+// its line, which the suggestion would be drawn over.
+func (inst *TextArea) suggestion() (string, int) {
+	if inst.suggest == nil {
+		return "", 0
+	}
+	var _, start, end = inst.GetSelection()
+	if start != end {
+		return "", 0
+	}
+	var text = inst.GetText()
+	if end < len(text) && text[end] != '\n' {
+		return "", 0
+	}
+	// Only a suggestion's first line is shown, so only it is put in
+	var remainder, _, _ = strings.Cut(inst.suggest(text[:end]), "\n")
+	return remainder, end
+}
+
+func (inst *TextArea) Draw(screen tcell.Screen) {
+	inst.syntaxTextArea.Draw(screen)
+	if inst.HasFocus() {
+		inst.paintSuggestion(screen)
+	}
+}
+
+func (inst *TextArea) paintSuggestion(screen tcell.Screen) {
+	var remainder, _ = inst.suggestion()
+	if len(remainder) == 0 {
+		return
+	}
+	var x, y, width, height = inst.GetInnerRect()
+	var rowOffset, colOffset = inst.GetOffset()
+	var _, _, row, col = inst.GetCursor()
+	var screenRow = y + row - rowOffset
+	if screenRow < y || screenRow >= y+height {
+		return
+	}
+
+	var screenCol = x + col - colOffset
+	for _, r := range remainder {
+		var runeWidth = runeDisplayWidth(r)
+		if screenCol+runeWidth > x+width {
+			break
+		}
+		if runeWidth > 0 && screenCol >= x {
+			var _, style, _ = screen.Get(screenCol, screenRow)
+			screen.Put(screenCol, screenRow, string(r), style.Foreground(inst.appTheme.PlaceholderTextColour))
+		}
+		screenCol += runeWidth
+	}
+}
+
+// InputHandler puts the suggestion in on Right or End, and otherwise edits
+// the text
+func (inst *TextArea) InputHandler() func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
+	var edit = inst.syntaxTextArea.InputHandler()
+	return func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
+		var key = event.Key()
+		if (key == tcell.KeyRight || key == tcell.KeyEnd) && event.Modifiers() == tcell.ModNone {
+			if remainder, cursor := inst.suggestion(); len(remainder) > 0 {
+				inst.Replace(cursor, cursor, remainder)
+				return
+			}
+		}
+		edit(event, setFocus)
 	}
 }
 

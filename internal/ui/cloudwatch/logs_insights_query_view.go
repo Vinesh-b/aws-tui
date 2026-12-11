@@ -63,6 +63,8 @@ type InsightsQueryInputView struct {
 	// settingRange is set while the times are put in by a range, which is not
 	// them being entered
 	settingRange bool
+	// resultFields are the fields to suggest besides the system ones
+	resultFields func() []string
 }
 
 func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputView {
@@ -74,6 +76,7 @@ func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputV
 		ErrorMessageCallback: func(text string, a ...any) {},
 
 		appCtx:         appContext,
+		resultFields:   func() []string { return nil },
 		queryTextArea:  core.NewTextArea("Query", appContext),
 		rangeDropDown:  core.NewDropDown(appContext.Theme),
 		startDateInput: core.NewDateTimeInputField(appContext.Theme),
@@ -117,6 +120,9 @@ func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputV
 
 	view.queryTextArea.SetSelectedStyle(appContext.Theme.GetFocusFormItemStyle())
 	view.queryTextArea.SetSyntaxHighlighting(lexInsightsSpans)
+	view.queryTextArea.SetSuggestionFunc(func(textBeforeCursor string) string {
+		return completeInsights(textBeforeCursor, view.resultFields())
+	})
 
 	view.startDateInput.SetLabel("Start ")
 	view.endDateInput.SetLabel("End ")
@@ -287,6 +293,12 @@ func (inst *InsightsQueryInputView) rangeIndex() int {
 }
 
 // NavigationRows are the views to move between in the order they are laid out
+// SetResultFieldsFunc gives the fields to suggest as the query is typed,
+// besides the system ones, such as those of the last results
+func (inst *InsightsQueryInputView) SetResultFieldsFunc(fields func() []string) {
+	inst.resultFields = fields
+}
+
 func (inst *InsightsQueryInputView) NavigationRows() [][]core.View {
 	return [][]core.View{
 		{inst.queryTextArea, inst.savedTable},

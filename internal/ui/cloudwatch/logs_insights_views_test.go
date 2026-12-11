@@ -2,6 +2,7 @@ package cloudwatch
 
 import (
 	"errors"
+	"github.com/gdamore/tcell/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -31,6 +32,13 @@ func runningWith(rows ...[]types.ResultField) awsapi.InsightsQueryResults {
 }
 
 func newInsightsPageView(t *testing.T, api awsapi.CloudWatchLogsApi) *LogsInsightsPageView {
+	var view, _ = runInsightsPageView(t, api)
+	return view
+}
+
+// runInsightsPageView runs the app with the page, and returns the screen it
+// is drawn on
+func runInsightsPageView(t *testing.T, api awsapi.CloudWatchLogsApi) (*LogsInsightsPageView, tcell.SimulationScreen) {
 	var serviceCtx = uitest.NewServiceContextWith(api)
 	var resultsTable = NewInsightsQueryResultsTable(serviceCtx)
 	resultsTable.pollInterval = 5 * time.Millisecond
@@ -39,8 +47,8 @@ func newInsightsPageView(t *testing.T, api awsapi.CloudWatchLogsApi) *LogsInsigh
 		resultsTable,
 		serviceCtx,
 	)
-	uitest.RunApp(t, serviceCtx.App)
-	return view
+	var screen = uitest.RunApp(t, serviceCtx.App)
+	return view, screen
 }
 
 func TestInsightsPageView__MarkedLogGroupsAreListed(t *testing.T) {

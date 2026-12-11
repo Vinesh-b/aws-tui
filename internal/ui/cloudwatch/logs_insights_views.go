@@ -49,6 +49,7 @@ func NewLogsInsightsPageView(
 		AddTab(InsightsTabRecord, recordView, 0, 1, true)
 
 	tabView.GetTab(InsightsTabQuery).InitViewNavigation(queryView.NavigationRows())
+	queryView.SetResultFieldsFunc(resultsTable.ResultFields)
 
 	const tabViewSize = 5000
 	const resultsTableSize = 5000

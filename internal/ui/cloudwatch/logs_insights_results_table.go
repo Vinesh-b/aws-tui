@@ -317,6 +317,16 @@ func (inst *InsightsQueryResultsTable) GetColumnCount() int {
 	return inst.table.GetColumnCount()
 }
 
+// ResultFields are the fields of the results shown, in the order of their
+// columns. It is read on the UI goroutine, which is where they change.
+func (inst *InsightsQueryResultsTable) ResultFields() []string {
+	var fields = make([]string, len(inst.headingIdxMap))
+	for field, colIdx := range inst.headingIdxMap {
+		fields[colIdx] = field
+	}
+	return fields
+}
+
 func (inst *InsightsQueryResultsTable) GetRecordPtr(row int) string {
 	return inst.SelectableTable.GetPrivateData(row, LogRecordPtrCol)
 }
