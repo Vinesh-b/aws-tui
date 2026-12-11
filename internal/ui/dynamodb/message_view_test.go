@@ -116,6 +116,7 @@ func TestMessageView__EditKeyIsTypedTextInTheEditor(t *testing.T) {
 	var f = newMessageViewFixture(t, map[string]any{"id": "a1"})
 	f.press(t, tcell.KeyRune, editItemKey)
 	uitest.OnUI(t, f.app, func() { f.page.UpdateItemView.itemInput.SetText("", false) })
+	f.press(t, tcell.KeyRune, core.APP_KEY_BINDINGS.TextViewInsertMode)
 
 	f.press(t, tcell.KeyRune, editItemKey)
 

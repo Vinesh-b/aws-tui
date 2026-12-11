@@ -17,6 +17,9 @@ type TextArea struct {
 	title                string
 	titleExtra           string
 	suggest              func(textBeforeCursor string) string
+	vim                  textAreaVim
+	copyText             func(text string)
+	pasteText            func() string
 }
 
 func NewTextArea(title string, appCtx *AppContext) *TextArea {
@@ -29,6 +32,9 @@ func NewTextArea(title string, appCtx *AppContext) *TextArea {
 		lineCount:            0,
 		title:                title,
 		titleExtra:           "",
+		vim:                  textAreaVim{mode: VimModeNormal},
+		copyText:             appCtx.CopyText,
+		pasteText:            appCtx.PasteText,
 	}
 
 	view.
@@ -75,10 +81,10 @@ func (inst *TextArea) SetSuggestionFunc(suggest func(textBeforeCursor string) st
 }
 
 // suggestion is what would be added at the cursor, and where the cursor is.
-// There is none while text is selected or there is text after the cursor on
-// its line, which the suggestion would be drawn over.
+// There is none outside insert mode, while text is selected or while there is
+// text after the cursor on its line, which the suggestion would be drawn over.
 func (inst *TextArea) suggestion() (string, int) {
-	if inst.suggest == nil {
+	if inst.suggest == nil || inst.vim.mode != VimModeInsert {
 		return "", 0
 	}
 	var _, start, end = inst.GetSelection()
@@ -99,6 +105,7 @@ func (inst *TextArea) Draw(screen tcell.Screen) {
 	if inst.HasFocus() {
 		inst.paintSuggestion(screen)
 	}
+	inst.paintVimMode(screen)
 }
 
 func (inst *TextArea) paintSuggestion(screen tcell.Screen) {
@@ -128,19 +135,12 @@ func (inst *TextArea) paintSuggestion(screen tcell.Screen) {
 	}
 }
 
-// InputHandler puts the suggestion in on Right or End, and otherwise edits
-// the text
+// InputHandler moves and edits as vim does, in the mode the text area is in.
+// In insert mode Right or End puts the suggestion in.
 func (inst *TextArea) InputHandler() func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
-	var edit = inst.syntaxTextArea.InputHandler()
+	var base = inst.syntaxTextArea.InputHandler()
 	return func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
-		var key = event.Key()
-		if (key == tcell.KeyRight || key == tcell.KeyEnd) && event.Modifiers() == tcell.ModNone {
-			if remainder, cursor := inst.suggestion(); len(remainder) > 0 {
-				inst.Replace(cursor, cursor, remainder)
-				return
-			}
-		}
-		edit(event, setFocus)
+		inst.handleVimKey(event, func(event *tcell.EventKey) { base(event, setFocus) })
 	}
 }
 

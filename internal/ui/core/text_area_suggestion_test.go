@@ -26,6 +26,7 @@ func newSuggestingTextArea(text string) *TextArea {
 	})
 	area.SetText(text, true)
 	area.Focus(func(p tview.Primitive) {})
+	area.setVimMode(VimModeInsert)
 	return area
 }
 

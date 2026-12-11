@@ -198,9 +198,15 @@ func (inst *SearchableTextView) updateSearchPosition() {
 // scrollToCursor moves the scroll offsets the minimum needed to show the
 // cursor, because TextArea.Select leaves the offsets unchanged.
 func (inst *SearchableTextView) scrollToCursor() {
-	var _, _, width, height = inst.textArea.GetInnerRect()
-	var _, _, row, column = inst.textArea.GetCursor()
-	var rowOffset, columnOffset = inst.textArea.GetOffset()
+	scrollTextAreaToCursor(inst.textArea)
+}
+
+// scrollTextAreaToCursor moves the scroll offsets of the text area the
+// minimum needed to show the cursor
+func scrollTextAreaToCursor(area *tview.TextArea) {
+	var _, _, width, height = area.GetInnerRect()
+	var _, _, row, column = area.GetCursor()
+	var rowOffset, columnOffset = area.GetOffset()
 
 	if row < rowOffset {
 		rowOffset = row
@@ -212,7 +218,7 @@ func (inst *SearchableTextView) scrollToCursor() {
 	} else if width > 0 && column >= columnOffset+width {
 		columnOffset = column - width + 1
 	}
-	inst.textArea.SetOffset(rowOffset, columnOffset)
+	area.SetOffset(rowOffset, columnOffset)
 }
 
 func (inst *SearchableTextView) GetText() string {

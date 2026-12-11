@@ -197,7 +197,7 @@ func TestTextArea__HighlightingFollowsTypedText(t *testing.T) {
 
 	// Typing goes through the input handler, which does not call SetText
 	var handler = area.InputHandler()
-	for _, r := range `"a": 1` {
+	for _, r := range `i"a": 1` {
 		handler(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone), func(p tview.Primitive) {})
 	}
 	var screen = drawTextArea(t, area, 20, 3)

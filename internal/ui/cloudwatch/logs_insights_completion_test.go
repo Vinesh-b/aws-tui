@@ -5,6 +5,7 @@ import (
 
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/cloudwatch/cloudwatchfake"
+	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/uitest"
 
 	"github.com/gdamore/tcell/v2"
@@ -51,7 +52,7 @@ func TestCompleteInsights__SuggestsWhatFitsWhereTheWordIs(t *testing.T) {
 	}
 }
 
-func TestInsightsPageView__TypedQueryIsCompletedWithRightOrEnd(t *testing.T) {
+func TestInsightsPageView__TypedQueryIsCompletedWithRightOrEndInInsertMode(t *testing.T) {
 	var view, screen = runInsightsPageView(t, cloudwatchfake.New())
 	var app = view.serviceCtx.App
 	uitest.OnUI(t, app, func() {
@@ -60,7 +61,7 @@ func TestInsightsPageView__TypedQueryIsCompletedWithRightOrEnd(t *testing.T) {
 		app.SetFocus(view.QueryView.queryTextArea)
 	})
 
-	for _, r := range "| so" {
+	for _, r := range "i| so" {
 		uitest.PressKeyEvent(t, app, tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
 	}
 	uitest.AwaitScreenText(t, app, screen, "| sort")
@@ -92,6 +93,7 @@ func TestInsightsPageView__FieldsOfTheResultsAreSuggested(t *testing.T) {
 		view.QueryView.queryTextArea.SetText("| filter stat", true)
 		app.SetFocus(view.QueryView.queryTextArea)
 	})
+	uitest.PressRune(t, app, core.APP_KEY_BINDINGS.TextViewInsertMode)
 	uitest.PressKey(t, app, tcell.KeyRight)
 
 	uitest.OnUI(t, app, func() {
