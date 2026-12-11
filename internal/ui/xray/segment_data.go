@@ -45,12 +45,25 @@ func httpCall(document *segmentDocument) string {
 	return strings.Join(parts, " ")
 }
 
-// dataSections are the annotations, metadata, aws blocks and HTTP requests of
-// the segments, in the order the segments are shown. Annotations and the
+// sqlQuery is the query of a segment that called a database, with the kind of
+// database, and is empty without one
+func sqlQuery(document *segmentDocument) string {
+	var sql = document.Sql
+	switch {
+	case sql.SanitizedQuery == "":
+		return ""
+	case sql.DatabaseType == "":
+		return sql.SanitizedQuery
+	}
+	return sql.DatabaseType + ": " + sql.SanitizedQuery
+}
+
+// dataSections are the annotations, metadata, aws blocks, HTTP requests and SQL
+// queries of the segments, in the order the segments are shown. Annotations and the
 // fields of the aws blocks have a row each, and the metadata a row for each
 // namespace.
 func (inst segmentTree) dataSections() []core.TableRow {
-	var annotations, metadata, awsFields, requests []core.TableRow
+	var annotations, metadata, awsFields, requests, queries []core.TableRow
 	inst.walk(func(document *segmentDocument, depth int) {
 		for _, key := range slices.Sorted(maps.Keys(document.Annotations)) {
 			annotations = append(annotations, core.TableRow{dataLabel(document, key), dataValue(document.Annotations[key])})
@@ -66,6 +79,9 @@ func (inst segmentTree) dataSections() []core.TableRow {
 		if call := httpCall(document); call != "" {
 			requests = append(requests, core.TableRow{document.Name, call})
 		}
+		if query := sqlQuery(document); query != "" {
+			queries = append(queries, core.TableRow{document.Name, query})
+		}
 	})
 
 	return slices.Concat(
@@ -73,5 +89,6 @@ func (inst segmentTree) dataSections() []core.TableRow {
 		core.DetailsSection("Metadata", metadata...),
 		core.DetailsSection("AWS", awsFields...),
 		core.DetailsSection("HTTP", requests...),
+		core.DetailsSection("SQL", queries...),
 	)
 }

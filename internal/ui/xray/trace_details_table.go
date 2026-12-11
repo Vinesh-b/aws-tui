@@ -31,6 +31,11 @@ type segmentDocument struct {
 	Error      bool     `json:"error"`
 	Fault      bool     `json:"fault"`
 	Throttle   bool     `json:"throttle"`
+	// Namespace is "aws" for a call to an AWS service and "remote" for a
+	// call to another service
+	Namespace string `json:"namespace"`
+	// Cause is why the segment failed, which is set only for one that did
+	Cause *segmentCause `json:"cause"`
 	// Annotations are the values the segment is indexed by, and Metadata and
 	// Aws what the application and the X-Ray SDK added to it. Their values
 	// are of any json, so a document is read whatever is in them.
@@ -47,7 +52,18 @@ type segmentDocument struct {
 			Status *int32 `json:"status"`
 		} `json:"response"`
 	} `json:"http"`
+	Sql struct {
+		SanitizedQuery string `json:"sanitized_query"`
+		DatabaseType   string `json:"database_type"`
+		Url            string `json:"url"`
+	} `json:"sql"`
 	Subsegments []*segmentDocument `json:"subsegments"`
+}
+
+// awsOperation is the operation of the AWS service a subsegment called
+func awsOperation(document *segmentDocument) string {
+	var operation, _ = document.Aws["operation"].(string)
+	return operation
 }
 
 // timelineWidth is how many cells the bar of the time of a segment is drawn in
@@ -170,11 +186,15 @@ func (inst segmentTree) rows() []core.TableRow {
 }
 
 // value is the bar of when the segment ran within the trace, followed by its
-// origin, how long it took, its status and what went wrong
+// origin, the kind of call it was and the AWS operation it called, how long it
+// took, its status and what went wrong
 func (inst segmentTree) value(document *segmentDocument) string {
 	var parts []string
 	if document.Origin != "" {
 		parts = append(parts, document.Origin)
+	}
+	if call := strings.TrimSpace(document.Namespace + " " + awsOperation(document)); call != "" {
+		parts = append(parts, call)
 	}
 	if document.StartTime != nil && document.EndTime != nil {
 		var duration = *document.EndTime - *document.StartTime
@@ -191,6 +211,7 @@ func (inst segmentTree) value(document *segmentDocument) string {
 		{document.Error, "error"},
 		{document.Throttle, "throttle"},
 		{document.InProgress, "in progress"},
+		{document.Cause.recorded(), "exception"},
 	} {
 		if flag.set {
 			parts = append(parts, flag.name)
@@ -359,6 +380,7 @@ func (inst *TraceDetailsTable) populateDetailsTable() {
 		if inst.trace != nil {
 			var tree = newSegmentTree(inst.trace.Segments)
 			tableData = append(tableData, core.DetailsSection("Segments", tree.rows()...)...)
+			tableData = append(tableData, core.DetailsSection("Exceptions", tree.exceptionRows()...)...)
 			tableData = append(tableData, tree.dataSections()...)
 			rawData = rawTrace(summary, *inst.trace)
 		}

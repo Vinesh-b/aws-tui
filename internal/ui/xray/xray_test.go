@@ -845,7 +845,7 @@ func TestSegmentTree__ShowsSubsegmentsAndCalledSegmentsUnderTheirCaller(t *testi
 		{"  Lambda", "·██████████████████· 1.80s, fault"},
 		{"    orders", "··████████████████·· AWS::Lambda::Function, 1.60s"},
 		{"      Initialization", "··██················ 200ms"},
-		{"      DynamoDB", "····████████████···· 1.20s"},
+		{"      DynamoDB", "····████████████···· aws, 1.20s"},
 		{"        marshal", "····█··············· 10ms"},
 		{"        DynamoDB", "·····██████████····· AWS::DynamoDB::Table, 1.00s, error, throttle"},
 		{"worker", "in progress"},
