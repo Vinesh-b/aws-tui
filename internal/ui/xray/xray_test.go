@@ -848,10 +848,10 @@ func TestSegmentTree__ShowsSubsegmentsAndCalledSegmentsUnderTheirCaller(t *testi
 		{"      orders", "··████████████████·· AWS::Lambda::Function, 1.60s"},
 		{"        Initialization", "··██················ 200ms"},
 		{"        DynamoDB", "····████████████···· aws, 1.20s"},
-		{"          marshal", "····█··············· 10ms"},
+		{"          marshal", "····▌··············· 10ms"},
 		{"●         DynamoDB", "·····██████████····· AWS::DynamoDB::Table, 1.00s, error, throttle"},
 		{"  worker", "in progress"},
-		{"  looped", "···················█ 0ms"},
+		{"  looped", "···················▐ 0ms"},
 		{"    looped-sub", ""},
 	}
 	if !slices.EqualFunc(got, want, slices.Equal) {
@@ -1451,7 +1451,7 @@ func TestTraceIdView__EnteredTraceIdOpensTheTraceThatIsNotListed(t *testing.T) {
 		{"  orders-api", "████████████████████ AWS::ApiGateway::Stage, 1.60s, 502"},
 		{"    Lambda", ""},
 		{"●     orders", "···████████████████· AWS::Lambda::Function, 1.25s, fault"},
-		{"● orders", "······█············· AWS::Lambda::Function, 100ms, error, throttle"},
+		{"● orders", "······▐▌············ AWS::Lambda::Function, 100ms, error, throttle"},
 		{"HTTP"},
 		{"orders-api", "POST https://api.example.com/orders 502"},
 	})

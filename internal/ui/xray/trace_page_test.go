@@ -277,7 +277,8 @@ func TestHomeView__EnterOnATraceOpensItsPage(t *testing.T) {
 
 	uitest.PressKey(t, appCtx.App, tcell.KeyEnter)
 
-	uitest.AwaitScreenText(t, appCtx.App, screen, "Timeline")
+	// The scale of the bars, to the end of the trace
+	uitest.AwaitScreenText(t, appCtx.App, screen, "0              2.40s║")
 	uitest.AwaitScreenText(t, appCtx.App, screen, "orders-db")
 	uitest.OnUI(t, appCtx.App, func() {
 		if got := root.CurrentServicePage(); got != "Trace" {

@@ -62,6 +62,7 @@ func (inst *SegmentDetailsTable) populateDetailsTable() {
 			},
 			failureRows(inst.tree.failures, document),
 			core.DetailsSection("Exceptions", segmentExceptionRows(document, "Exception", inst.tree.exceptionIndex())...),
+			core.DetailsSection("Repeated Calls", inst.tree.segmentRepeatedCallRows(document)...),
 			segmentDataSections(document),
 		)
 		inst.SetTitleExtra(document.Name)

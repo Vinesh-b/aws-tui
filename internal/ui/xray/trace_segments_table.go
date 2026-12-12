@@ -8,10 +8,19 @@ import (
 	"github.com/gdamore/tcell/v2"
 )
 
-// segmentsTimelineWidth is how many cells the bars of the list of segments are
-// drawn in, which have a column of their own after the time, so the time is
-// seen in a narrow terminal
+// segmentsTimelineWidth is how many cells the bars of the list of segments
+// have before the status and the call get theirs. The bars have a column of
+// their own after the time, so the time is seen in a narrow terminal.
 const segmentsTimelineWidth = 24
+
+// The columns of the list of segments
+const (
+	segmentsColumnName = iota
+	segmentsColumnTime
+	segmentsColumnTimeline
+	segmentsColumnStatus
+	segmentsColumnCall
+)
 
 // TraceSegmentsTable lists the segments of a trace, each indented under the
 // one it was called from, with the bar of when it ran
@@ -28,7 +37,7 @@ func NewTraceSegmentsTable(appCtx *core.AppContext) *TraceSegmentsTable {
 			core.TableRow{
 				"Name",
 				"Time",
-				"Timeline",
+				timelineHeading,
 				"Status",
 				"Call",
 			},
@@ -81,6 +90,37 @@ func (inst *TraceSegmentsTable) populateSegmentsTable() {
 	}
 	inst.SetData(tableData, rows, 0)
 	inst.Select(1, 0)
+}
+
+// Draw fits the bars to the width of the table, with their scale as the
+// heading. Only the text drawn is changed, so the text copied and saved does
+// not follow the size of the terminal. It is done each time, as the cells are
+// made again when the table is sorted.
+func (inst *TraceSegmentsTable) Draw(screen tcell.Screen) {
+	var _, _, width, _ = inst.GetInnerRect()
+	inst.fitTimeline(width)
+	inst.SelectableTable.Draw(screen)
+}
+
+func (inst *TraceSegmentsTable) fitTimeline(tableWidth int) {
+	var table = inst.GetTable()
+	if table.GetRowCount() < 2 {
+		return
+	}
+
+	// Each column is followed by a separator. The bars take what the others
+	// leave, and the status and the call are cut off before the bars are
+	// narrower than usual.
+	var room = tableWidth - columnWidth(table, segmentsColumnName) - columnWidth(table, segmentsColumnTime) - 2
+	var spare = room - columnWidth(table, segmentsColumnStatus) - columnWidth(table, segmentsColumnCall) - 2
+	var width = max(spare, min(room, segmentsTimelineWidth), 1)
+
+	table.GetCell(0, segmentsColumnTimeline).SetText(inst.tree.scale(width))
+	for row := 1; row < table.GetRowCount(); row++ {
+		if document := inst.GetPrivateData(row, 0).document; document != nil {
+			table.GetCell(row, segmentsColumnTimeline).SetText(inst.tree.bar(document, width))
+		}
+	}
 }
 
 // SelectSegment selects the row of the segment, and keeps the selection

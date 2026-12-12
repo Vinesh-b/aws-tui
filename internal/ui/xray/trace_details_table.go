@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 
@@ -166,6 +165,8 @@ type segmentTree struct {
 	start, end float64
 	// failures are where the failures of the trace started and spread to
 	failures failurePaths
+	// repeated are the calls segments made over and over
+	repeated []repeatedCalls
 }
 
 func newSegmentTree(segments []types.Segment) segmentTree {
@@ -219,6 +220,7 @@ func newSegmentTree(segments []types.Segment) segmentTree {
 		}
 	}
 	tree.failures = newFailurePaths(tree.list(), tree.exceptionIndex())
+	tree.repeated = tree.repeatedCalls()
 	return tree
 }
 
@@ -230,6 +232,12 @@ func byStart(documents []*segmentDocument) []*segmentDocument {
 		return cmp.Compare(aws.ToFloat64(a.StartTime), aws.ToFloat64(b.StartTime))
 	})
 	return sorted
+}
+
+// under is the segments called from the segment, which are its subsegments and
+// the segments that name it as their parent
+func (inst segmentTree) under(document *segmentDocument) []*segmentDocument {
+	return slices.Concat(document.Subsegments, inst.children[document.Id])
 }
 
 // walk visits the segments, each after the one it was called from, with how
@@ -247,8 +255,7 @@ func (inst segmentTree) walk(visit func(document *segmentDocument, depth int)) {
 		visited[document] = true
 		visit(document, depth)
 
-		var under = slices.Concat(document.Subsegments, inst.children[document.Id])
-		for _, child := range byStart(under) {
+		for _, child := range byStart(inst.under(document)) {
 			walk(child, depth+1)
 		}
 	}
@@ -332,31 +339,6 @@ func (inst segmentTree) value(document *segmentDocument) string {
 		return strings.TrimRight(bar+" "+text, " ")
 	}
 	return text
-}
-
-// bar is when the segment ran within the trace, drawn in width cells, which
-// is empty for a segment without both of its times. A segment too short for a
-// cell of its own is drawn in one.
-func (inst segmentTree) bar(document *segmentDocument, width int) string {
-	if document.StartTime == nil || document.EndTime == nil {
-		return ""
-	}
-	var span = inst.end - inst.start
-	var cell = func(time float64) int {
-		if span <= 0 {
-			return 0
-		}
-		return min(max(int(math.Round((time-inst.start)/span*float64(width))), 0), width)
-	}
-
-	var from, to = cell(*document.StartTime), cell(*document.EndTime)
-	if span <= 0 {
-		to = width
-	}
-	if to <= from {
-		from, to = min(from, width-1), min(from, width-1)+1
-	}
-	return strings.Repeat("·", from) + strings.Repeat("█", to-from) + strings.Repeat("·", width-to)
 }
 
 // rootCause is the first exception of the path of a root cause, or what kind

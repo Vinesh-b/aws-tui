@@ -2,6 +2,7 @@ package xray
 
 import (
 	"context"
+	"slices"
 
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/core"
@@ -164,11 +165,18 @@ func (inst *TracePageView) loadTrace() {
 // when it is nil
 func (inst *TracePageView) showTrace(trace *types.Trace) {
 	var traceId = aws.ToString(inst.summary.Id)
+	inst.tree = segmentTree{}
+	if trace != nil {
+		inst.tree = newSegmentTree(trace.Segments)
+	}
 
 	var summaryRowsShown []core.TableRow
 	var rawSummary any
 	if traceId != "" {
-		summaryRowsShown = summaryRows(inst.summary)
+		summaryRowsShown = slices.Concat(
+			summaryRows(inst.summary),
+			core.DetailsSection("Repeated Calls", inst.tree.repeatedCallRows()...),
+		)
 		rawSummary = inst.summary
 	}
 	inst.SummaryTable.SetTitleExtra(traceId)
@@ -177,10 +185,6 @@ func (inst *TracePageView) showTrace(trace *types.Trace) {
 	inst.SummaryTable.Select(0, 0)
 	inst.SummaryTable.ScrollToBeginning()
 
-	inst.tree = segmentTree{}
-	if trace != nil {
-		inst.tree = newSegmentTree(trace.Segments)
-	}
 	inst.ExceptionsTable.SetData(inst.tree.exceptionRows())
 	inst.ExceptionsTable.Select(0, 0)
 	inst.ExceptionsTable.ScrollToBeginning()
