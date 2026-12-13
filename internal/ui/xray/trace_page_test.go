@@ -43,8 +43,8 @@ func newPageTrace(id string) types.Trace {
 
 var pageTraceSegmentRows = []core.TableRow{
 	segmentHeadings,
-	{"↑ orders-api", "2.40s", strings.Repeat("█", 24), "502, fault", ""},
-	{"    orders", "1.50s", strings.Repeat("·", 5) + strings.Repeat("█", 15) + strings.Repeat("·", 4), "", ""},
+	{"↑ orders-api", "2.40s", "█████━━━━━━━━━━━━━━━████", "502, fault", ""},
+	{"    orders", "1.50s", "·····█████━━━━━━━███····", "", ""},
 	{"●     DynamoDB", "600ms", strings.Repeat("·", 10) + strings.Repeat("█", 6) + strings.Repeat("·", 8), "400, error, exception", "aws PutItem"},
 	{"      orders-db", "100ms", strings.Repeat("·", 16) + "█" + strings.Repeat("·", 7), "", "remote"},
 }
@@ -100,6 +100,12 @@ func TestTracePage__OpeningATraceLoadsItAndSelectsWhereItsFailureStarted(t *test
 		if got := view.ExceptionsTable.GetCellText(0, 0); got != "DynamoDB" {
 			t.Errorf("first exception is of %q, want DynamoDB", got)
 		}
+		uitest.AssertDetailsRows(t, view.CriticalTable, []core.TableRow{
+			{"orders-api", "900ms, 38%, AWS::ApiGateway::Stage"},
+			{"orders", "800ms, 33%"},
+			{"DynamoDB aws PutItem", "600ms, 25%, table orders"},
+			{"orders-db remote", "100ms, 4%, SELECT * FROM orders WHERE id = ?"},
+		})
 	})
 	if got := api.TracesAskedFor(); !slices.Equal(got, []string{"t1"}) {
 		t.Errorf("traces loaded = %q, want t1 once", got)
@@ -122,9 +128,13 @@ func TestTracePage__SelectingASegmentShowsAllOfItAndNothingOfTheOthers(t *testin
 			{"Call", ""},
 			{"Started", "+0ms"},
 			{"Duration", "2.40s"},
+			{"Own Time", "900ms, 38%"},
 			{"Status", "502"},
 			{"Flags", "fault"},
 			{"Failure", "from DynamoDB"},
+			{"Gaps"},
+			{"+0ms", "500ms, before orders"},
+			{"+2.00s", "400ms, after orders"},
 			{"HTTP"},
 			{"Method", "POST"},
 			{"URL", "https://api.example.com/orders"},

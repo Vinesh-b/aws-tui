@@ -23,7 +23,8 @@ const (
 )
 
 // TraceSegmentsTable lists the segments of a trace, each indented under the
-// one it was called from, with the bar of when it ran
+// one it was called from, with the bar of when it ran, which is solid while the
+// response was waiting on it
 type TraceSegmentsTable struct {
 	*core.SelectableTable[segmentRow]
 	tree     segmentTree
@@ -77,7 +78,7 @@ func (inst *TraceSegmentsTable) populateSegmentsTable() {
 		tableData = append(tableData, core.TableRow{
 			inst.tree.name(row),
 			time,
-			inst.tree.bar(document, segmentsTimelineWidth),
+			inst.tree.criticalBar(document, segmentsTimelineWidth),
 			strings.Join(status, ", "),
 			segmentCall(document),
 		})
@@ -118,7 +119,7 @@ func (inst *TraceSegmentsTable) fitTimeline(tableWidth int) {
 	table.GetCell(0, segmentsColumnTimeline).SetText(inst.tree.scale(width))
 	for row := 1; row < table.GetRowCount(); row++ {
 		if document := inst.GetPrivateData(row, 0).document; document != nil {
-			table.GetCell(row, segmentsColumnTimeline).SetText(inst.tree.bar(document, width))
+			table.GetCell(row, segmentsColumnTimeline).SetText(inst.tree.criticalBar(document, width))
 		}
 	}
 }

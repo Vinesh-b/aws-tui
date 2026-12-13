@@ -57,12 +57,16 @@ func (inst *SegmentDetailsTable) populateDetailsTable() {
 				{"Call", segmentCall(document)},
 				{"Started", inst.tree.offset(document)},
 				{"Duration", duration},
+			},
+			inst.tree.ownTimeRows(document),
+			[]core.TableRow{
 				{"Status", core.FormatOptionalInt(document.Http.Response.Status)},
 				{"Flags", strings.Join(segmentFlags(document), ", ")},
 			},
 			failureRows(inst.tree.failures, document),
 			core.DetailsSection("Exceptions", segmentExceptionRows(document, "Exception", inst.tree.exceptionIndex())...),
 			core.DetailsSection("Repeated Calls", inst.tree.segmentRepeatedCallRows(document)...),
+			core.DetailsSection("Gaps", inst.tree.gapRows(document)...),
 			segmentDataSections(document),
 		)
 		inst.SetTitleExtra(document.Name)

@@ -61,6 +61,34 @@ func TestSegmentTree__ScaleHasTheLabelsThatFit(t *testing.T) {
 	}
 }
 
+func TestSegmentTree__CriticalBarIsSolidWhileTheResponseWaitedOnTheSegment(t *testing.T) {
+	// The trace is drawn in 10 cells, so each half cell is a second
+	var document = &segmentDocument{StartTime: aws.Float64(103), EndTime: aws.Float64(117)}
+	var tree = segmentTree{start: 100, end: 120}
+	for _, test := range []struct {
+		name     string
+		critical []interval
+		want     string
+	}{
+		{"none of its time", nil, "·╺━━━━━━╸·"},
+		{"all of its time", []interval{{103, 117}}, "·▐██████▌·"},
+		{"whole cells", []interval{{104, 106}, {110, 114}}, "·╺█━━██━╸·"},
+		{"half of a cell", []interval{{105, 107}}, "·╺▐▌━━━━╸·"},
+		{"too short for half a cell", []interval{{108, 108.01}}, "·╺━━▌━━━╸·"},
+	} {
+		tree.critical.intervals = map[*segmentDocument][]interval{document: test.critical}
+		if got := tree.criticalBar(document, 10); got != test.want {
+			t.Errorf("%s: bar = %q, want %q", test.name, got, test.want)
+		}
+	}
+
+	// Thin bars would say the response waited on none of the segments
+	tree.critical.intervals = nil
+	if got, want := tree.criticalBar(document, 10), "·▐██████▌·"; got != want {
+		t.Errorf("bar without a critical path = %q, want %q", got, want)
+	}
+}
+
 // drawnSegments is the text drawn of the rows of the list at the width
 func drawnSegments(t *testing.T, table *TraceSegmentsTable, width int) []string {
 	t.Helper()
@@ -88,15 +116,15 @@ func TestTraceSegmentsTable__BarsFitTheWidthOfTheTable(t *testing.T) {
 
 	var narrow = []string{
 		"Name            Time  0              2.40s",
-		"↑ orders-api    2.40s ████████████████████",
-		"    orders      1.50s ····████████████▌···",
+		"↑ orders-api    2.40s ████━━━━━━━━━━━━▐███",
+		"    orders      1.50s ····████▌━━━━━██▌···",
 		"●     DynamoDB  600ms ········▐████▌······",
 		"      orders-db 100ms ·············▐······",
 	}
 	var wide = []string{
 		"Name            Time  0           600ms       1.20s       1.80s  2.40s Status                Call",
-		"↑ orders-api    2.40s ████████████████████████████████████████████████ 502, fault",
-		"    orders      1.50s ··········██████████████████████████████········",
+		"↑ orders-api    2.40s ██████████━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━████████ 502, fault",
+		"    orders      1.50s ··········██████████━━━━━━━━━━━━━━██████········",
 		"●     DynamoDB  600ms ····················████████████················ 400, error, exception aws PutItem",
 		"      orders-db 100ms ································██··············                       remote",
 	}
@@ -156,11 +184,15 @@ func TestTracePage__RepeatedCallsAreShownForTheirCallerAndTheTrace(t *testing.T)
 			{"Call", ""},
 			{"Started", "+0ms"},
 			{"Duration", "10.00s"},
+			{"Own Time", "2.00s, 20%"},
 			{"Status", ""},
 			{"Flags", ""},
 			{"Repeated Calls"},
 			{"5 calls", "DynamoDB aws GetItem, one after another, 5.00s, 50% of orders, table orders"},
 			{"5 calls", "payments remote, up to 3 at once, 3.00s, 30% of orders"},
+			{"Gaps"},
+			{"+0ms", "1.00s, before DynamoDB"},
+			{"+9.00s", "1.00s, after payments"},
 		})
 		var first = len(summaryRows(newSummary("t1", "/orders", 30)))
 		for idx, want := range []string{"Repeated Calls", "orders: 5 calls", "orders: 5 calls"} {

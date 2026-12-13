@@ -167,6 +167,8 @@ type segmentTree struct {
 	failures failurePaths
 	// repeated are the calls segments made over and over
 	repeated []repeatedCalls
+	// critical is what the response was waiting on through the trace
+	critical criticalPath
 }
 
 func newSegmentTree(segments []types.Segment) segmentTree {
@@ -221,6 +223,7 @@ func newSegmentTree(segments []types.Segment) segmentTree {
 	}
 	tree.failures = newFailurePaths(tree.list(), tree.exceptionIndex())
 	tree.repeated = tree.repeatedCalls()
+	tree.critical = tree.criticalPath()
 	return tree
 }
 

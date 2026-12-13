@@ -17,18 +17,20 @@ import (
 const (
 	traceTabSummary    = "Summary"
 	traceTabExceptions = "Exceptions"
+	traceTabCritical   = "Critical Path"
 	traceTabDocument   = "Document"
 )
 
 // TracePageView is one trace opened from the list, laid out as the execution
-// details of Step Functions are: the summary, exceptions and json of the
-// selected segment in tabs over the list of segments, beside all of the
-// segment selected
+// details of Step Functions are: the summary, the exceptions, the critical
+// path and the json of the selected segment in tabs over the list of segments,
+// beside all of the segment selected
 type TracePageView struct {
 	*core.ServicePageView
 	TabView         *core.TabViewHorizontal
 	SummaryTable    *core.DetailsTable
 	ExceptionsTable *core.DetailsTable
+	CriticalTable   *core.DetailsTable
 	DocumentView    *core.SearchableTextView
 	SegmentsTable   *TraceSegmentsTable
 	SegmentTable    *SegmentDetailsTable
@@ -46,6 +48,7 @@ func NewTracePageView(serviceCtx *core.ServiceContext[awsapi.XRayApi]) *TracePag
 	var view = &TracePageView{
 		SummaryTable:    core.NewDetailsTable("Trace", appCtx),
 		ExceptionsTable: core.NewDetailsTable("Exceptions", appCtx),
+		CriticalTable:   core.NewDetailsTable("Critical Path", appCtx),
 		SegmentsTable:   NewTraceSegmentsTable(appCtx),
 		SegmentTable:    NewSegmentDetailsTable(appCtx),
 		serviceCtx:      serviceCtx,
@@ -60,6 +63,7 @@ func NewTracePageView(serviceCtx *core.ServiceContext[awsapi.XRayApi]) *TracePag
 	view.TabView = core.NewTabViewHorizontal(appCtx).
 		AddAndSwitchToTab(traceTabSummary, view.SummaryTable, 0, 1, true).
 		AddTab(traceTabExceptions, view.ExceptionsTable, 0, 1, true).
+		AddTab(traceTabCritical, view.CriticalTable, 0, 1, true).
 		AddTab(traceTabDocument, view.DocumentView, 0, 1, true)
 
 	const segmentsSize = 55
@@ -91,6 +95,7 @@ func NewTracePageView(serviceCtx *core.ServiceContext[awsapi.XRayApi]) *TracePag
 	view.SegmentTable.ErrorMessageCallback = errorHandler
 	view.SummaryTable.ErrorMessageCallback = errorHandler
 	view.ExceptionsTable.ErrorMessageCallback = errorHandler
+	view.CriticalTable.ErrorMessageCallback = errorHandler
 
 	// The segments are all loaded with the trace, so the one selected is
 	// shown at once
@@ -188,6 +193,15 @@ func (inst *TracePageView) showTrace(trace *types.Trace) {
 	inst.ExceptionsTable.SetData(inst.tree.exceptionRows())
 	inst.ExceptionsTable.Select(0, 0)
 	inst.ExceptionsTable.ScrollToBeginning()
+
+	// The title has the time the parts of the path add up to
+	inst.CriticalTable.SetTitleExtra("")
+	if total := inst.tree.critical.total; total > 0 {
+		inst.CriticalTable.SetTitleExtra(formatSeconds(&total))
+	}
+	inst.CriticalTable.SetData(inst.tree.criticalPathRows())
+	inst.CriticalTable.Select(0, 0)
+	inst.CriticalTable.ScrollToBeginning()
 
 	inst.SegmentsTable.SetTitleExtra(traceId)
 	inst.SegmentsTable.SetTree(inst.tree)

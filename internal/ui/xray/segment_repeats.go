@@ -24,6 +24,18 @@ func callKeyOf(document *segmentDocument) callKey {
 	return callKey{document.Name, segmentCall(document), table, document.Sql.SanitizedQuery}
 }
 
+// target is the table and the query a call was of, of those it has
+func (inst callKey) target() []string {
+	var target []string
+	if inst.table != "" {
+		target = append(target, "table "+inst.table)
+	}
+	if inst.query != "" {
+		target = append(target, inst.query)
+	}
+	return target
+}
+
 // interval is when a call ran
 type interval struct {
 	start, end float64
@@ -130,13 +142,7 @@ func (inst repeatedCalls) description() string {
 			parts = append(parts, fmt.Sprintf("%.0f%% of %s", share*100, inst.caller.Name))
 		}
 	}
-	if inst.key.table != "" {
-		parts = append(parts, "table "+inst.key.table)
-	}
-	if inst.key.query != "" {
-		parts = append(parts, inst.key.query)
-	}
-	return strings.Join(parts, ", ")
+	return strings.Join(append(parts, inst.key.target()...), ", ")
 }
 
 // repeatedCallRows are the calls repeated in the trace, each labelled by the
