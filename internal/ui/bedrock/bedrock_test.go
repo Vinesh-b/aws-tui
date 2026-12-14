@@ -128,11 +128,11 @@ func openProfilesTab(t *testing.T, view *FoundationModelsPageView) {
 	var app = view.ModelsTable.serviceCtx.App
 	uitest.OnUI(t, app, func() { app.SetFocus(view.DetailsTable) })
 	uitest.PressKey(t, app, tcell.KeyTab)
-	uitest.OnUI(t, app, func() {
-		if name, _ := view.TabView.GetCurrentTab(); name != ModelTabNameProfiles {
-			t.Fatalf("tab = %q, want %q", name, ModelTabNameProfiles)
-		}
-	})
+	var name string
+	uitest.OnUI(t, app, func() { name, _ = view.TabView.GetCurrentTab() })
+	if name != ModelTabNameProfiles {
+		t.Fatalf("tab = %q, want %q", name, ModelTabNameProfiles)
+	}
 }
 
 // awaitProfileRows waits for the profiles of the model to be shown, as
@@ -321,9 +321,14 @@ func TestFoundationModelsPage__ProfilesErrorIsShownAndLoadedAgainWhenTheTabIsReo
 	var view = newModelsTest(t, api)
 	var app = view.ModelsTable.serviceCtx.App
 	loadModels(t, view, 1)
-	uitest.Eventually(t, app, func() bool { return len(api.AvailabilityAskedFor()) > 0 }, "the model to be asked for")
 	var callback, received = uitest.CaptureErrors()
-	uitest.OnUI(t, app, func() { view.ProfilesTable.ErrorMessageCallback = callback })
+	uitest.OnUI(t, app, func() {
+		view.ProfilesTable.ErrorMessageCallback = callback
+		// The availability of the model can be asked for again once the
+		// selection settles, and fail too. The message of that would take the
+		// focus, and with it the keys that switch the tabs.
+		view.DetailsTable.ErrorMessageCallback = func(string, ...any) {}
+	})
 	api.SetErr(errors.New("ThrottlingException: bedrock:ListInferenceProfiles"))
 
 	openProfilesTab(t, view)
