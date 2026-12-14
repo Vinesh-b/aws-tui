@@ -81,13 +81,23 @@ func (inst *VpcSecurityGroupsTable) RefreshVpcSecurityGroups(reset bool, vpc typ
 	var dataLoader = core.NewUiDataLoader(inst.serviceCtx.AppContext, 10)
 	inst.selectedVpc = vpc
 
+	var vpcId = aws.ToString(vpc.VpcId)
+	var data []types.SecurityGroup
+
 	dataLoader.AsyncLoadData(func(ctx context.Context) {
-		var data, err = inst.serviceCtx.Api.DescribeVpcSecurityGroups(
-			ctx,
-			reset, aws.ToString(inst.selectedVpc.VpcId),
-		)
+		var err error
+		data, err = inst.serviceCtx.Api.DescribeVpcSecurityGroups(ctx, reset, vpcId)
 		if err != nil {
 			inst.ErrorMessageCallback("%s", err.Error())
+		}
+	})
+
+	dataLoader.AsyncUpdateView(inst.Box, func() {
+		// Another VPC was selected while these loaded. The loader puts back the
+		// title from before it loaded, so it is set again.
+		if aws.ToString(inst.selectedVpc.VpcId) != vpcId {
+			inst.RefreshTitle(0)
+			return
 		}
 
 		if !reset {
@@ -95,9 +105,6 @@ func (inst *VpcSecurityGroupsTable) RefreshVpcSecurityGroups(reset bool, vpc typ
 		} else {
 			inst.data = data
 		}
-	})
-
-	dataLoader.AsyncUpdateView(inst.Box, func() {
 		inst.populateVpcSecurityGroupsTable(inst.data)
 	})
 }

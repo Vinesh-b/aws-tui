@@ -117,6 +117,12 @@ func (inst *VpcDetailsPageView) initInputCapture() {
 		inst.VpcDetailsTable.SetVpc(inst.VpcListTable.GetSelectedVpc())
 	})
 
+	// The tab that is open is loaded for the VPC the selection stops on, and
+	// the others once they are opened
+	inst.VpcListTable.SetSelectionSettledFunc(func(row, column int) {
+		tabChangeFunc(inst.TabsView.GetCurrentTab())
+	})
+
 	inst.TabsView.SetOnTabChangeFunc(tabChangeFunc)
 }
 
