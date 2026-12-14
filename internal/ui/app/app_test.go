@@ -277,8 +277,8 @@ func typeRunes(app *tview.Application, text string) {
 
 func TestCreateApplication__SequencesChangeThePage(t *testing.T) {
 	var tuiApp, screen = startApp(t)
-	// The home page starts with the services list focused, 7 opens the logs
-	typeRunes(tuiApp, "7")
+	// The home page starts with the services list focused, 4 opens the logs
+	typeRunes(tuiApp, "4")
 	uitest.AwaitScreenText(t, tuiApp, screen, "Log Group Details")
 
 	typeRunes(tuiApp, core.APP_KEY_BINDINGS.PageForwardSequence)
@@ -620,8 +620,8 @@ func TestCreateApplication__PagesUseTheNewClientsAfterTheyAreReset(t *testing.T)
 	var tuiApp, appCtx = newApplication(ctx, recordedConfig("us-east-1", &first), "test-version")
 	var screen = uitest.RunApp(t, tuiApp)
 
-	// The home page starts with the services list focused, 7 opens the logs
-	typeRunes(tuiApp, "7")
+	// The home page starts with the services list focused, 4 opens the logs
+	typeRunes(tuiApp, "4")
 	uitest.AwaitScreenText(t, tuiApp, screen, "Log Group Details")
 	typeRunes(tuiApp, string(core.APP_KEY_BINDINGS.Reset))
 	uitest.Eventually(t, tuiApp, func() bool { return first.hosts.Count() > 0 }, "the first clients are asked")
@@ -629,7 +629,7 @@ func TestCreateApplication__PagesUseTheNewClientsAfterTheyAreReset(t *testing.T)
 
 	uitest.OnUI(t, tuiApp, func() { appCtx.ResetApiClients(recordedConfig("eu-west-1", &second), "other") })
 	tuiApp.QueueEvent(tcell.NewEventKey(core.APP_KEY_BINDINGS.ToggleServicesMenu, 0, tcell.ModNone))
-	typeRunes(tuiApp, "7")
+	typeRunes(tuiApp, "4")
 	uitest.AwaitScreenText(t, tuiApp, screen, "Log Group Details")
 	typeRunes(tuiApp, string(core.APP_KEY_BINDINGS.Reset))
 
@@ -672,8 +672,8 @@ func TestCreateApplication__ReadOnlyRefusesChangesAndIsShownOnTheStatusBar(t *te
 	var backend recordingAws
 	var tuiApp, appCtx, screen = startAppWith(t, recordedConfig("us-east-1", &backend), WithReadOnly())
 
-	// The home page starts with the services list focused, 7 opens the logs
-	typeRunes(tuiApp, "7")
+	// The home page starts with the services list focused, 4 opens the logs
+	typeRunes(tuiApp, "4")
 	uitest.AwaitScreenText(t, tuiApp, screen, "READ-ONLY")
 	// Reading still works: the logs page loads its groups
 	typeRunes(tuiApp, string(core.APP_KEY_BINDINGS.Reset))
@@ -715,7 +715,7 @@ func TestCreateApplication__ReadOnlyStaysOnAfterTheClientsAreReset(t *testing.T)
 func TestCreateApplication__ChangesAreSentUnlessTheAppIsReadOnly(t *testing.T) {
 	var backend recordingAws
 	var tuiApp, appCtx, screen = startAppWith(t, recordedConfig("us-east-1", &backend))
-	typeRunes(tuiApp, "7")
+	typeRunes(tuiApp, "4")
 	uitest.AwaitScreenText(t, tuiApp, screen, "Log Group Details")
 
 	var err error
