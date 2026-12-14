@@ -43,6 +43,12 @@ func NewFilterableList(list *tview.List, appContext *AppContext) *FilterableList
 		case APP_KEY_BINDINGS.MoveDownRune:
 			list.SetCurrentItem((currentIdx + 1) % numItems)
 			return nil
+		case APP_KEY_BINDINGS.MovePageTopRune:
+			list.SetCurrentItem(0)
+			return nil
+		case APP_KEY_BINDINGS.MovePageBottomRune:
+			list.SetCurrentItem(numItems - 1)
+			return nil
 		}
 		return event
 	})

@@ -12,7 +12,7 @@ func TestApplyKeyBindingOverrides__ChangesRuneKeyAndModifierBindings(t *testing.
 
 	var errs = applyKeyBindingOverrides(&bindings, map[string]string{
 		"reset":            "R",
-		"clearTable":       "ctrl+d",
+		"clearTable":       "ctrl+e",
 		"textCopy":         "space",
 		"viewResizeModKey": "Ctrl",
 	})
@@ -20,7 +20,7 @@ func TestApplyKeyBindingOverrides__ChangesRuneKeyAndModifierBindings(t *testing.
 	if len(errs) != 0 {
 		t.Fatalf("errors = %v", errs)
 	}
-	if bindings.Reset != 'R' || bindings.ClearTable != tcell.KeyCtrlD ||
+	if bindings.Reset != 'R' || bindings.ClearTable != tcell.KeyCtrlE ||
 		bindings.TextCopy != ' ' || bindings.ViewResizeModKey != tcell.ModCtrl {
 		t.Errorf("bindings were not changed: %+v", bindings)
 	}

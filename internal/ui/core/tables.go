@@ -167,6 +167,10 @@ func NewSelectableTable[T any](title string, headings TableRow, appCtx *AppConte
 		AddRune(APP_KEY_BINDINGS.MoveDownRune, "Move down one row").
 		AddItem(FormatSequenceOr(APP_KEY_BINDINGS.MoveTopSequence, FormatRune(APP_KEY_BINDINGS.MovePageTopRune)), "Go to first item", nil).
 		AddRune(APP_KEY_BINDINGS.MovePageBottomRune, "Go to last item").
+		AddRune(APP_KEY_BINDINGS.MoveFirstColumn, "Go to first column").
+		AddRune(APP_KEY_BINDINGS.MoveLineEndRune, "Go to last column").
+		AddKey(APP_KEY_BINDINGS.TextViewPageUp, "Go up half a page").
+		AddKey(APP_KEY_BINDINGS.TextViewPageDown, "Go down half a page").
 		AddKey(tcell.KeyPgUp, "Go up a page").
 		AddKey(tcell.KeyPgDn, "Go down a page").
 		AddRune(APP_KEY_BINDINGS.Find, "Search table").
@@ -573,7 +577,7 @@ func (inst *SelectableTable[T]) movesPastLastRow(event *tcell.EventKey) bool {
 		return false
 	}
 	switch event.Key() {
-	case tcell.KeyDown, tcell.KeyPgDn, tcell.KeyCtrlF, tcell.KeyEnd:
+	case tcell.KeyDown, tcell.KeyPgDn, tcell.KeyCtrlF, tcell.KeyEnd, APP_KEY_BINDINGS.TextViewPageDown:
 		return true
 	case tcell.KeyRune:
 		// The table moves with j and G whatever the bindings are
@@ -727,11 +731,13 @@ func (inst *SelectableTable[T]) SetInputCapture(capture func(event *tcell.EventK
 	var highlight_search = func(event *tcell.EventKey) *tcell.EventKey {
 		var searchCount = len(inst.searchPositions)
 		if searchCount > 0 {
+			var row, col = inst.table.GetSelection()
+			var cursor = CellPosition{row, col}
 			switch event.Rune() {
 			case APP_KEY_BINDINGS.NextSearch:
-				inst.currentSearchIdx = (inst.currentSearchIdx + 1) % searchCount
+				inst.currentSearchIdx = nextMatch(inst.searchPositions, cursor)
 			case APP_KEY_BINDINGS.PrevSearch:
-				inst.currentSearchIdx = (inst.currentSearchIdx - 1 + searchCount) % searchCount
+				inst.currentSearchIdx = prevMatch(inst.searchPositions, cursor)
 			default:
 				return event
 			}
@@ -765,6 +771,10 @@ func (inst *SelectableTable[T]) SetInputCapture(capture func(event *tcell.EventK
 			inst.sortDir = sortNone
 			inst.SetData(nil, nil, 0)
 			inst.privateColumn = -1
+			return nil
+		}
+
+		if moveHalfPageKey(inst.table, event, 1) || moveColumnKey(inst.table, event) {
 			return nil
 		}
 
@@ -802,6 +812,7 @@ func (inst *SelectableTable[T]) SetSearchDoneFunc(handler func(key tcell.Key)) {
 				[]int{},
 				inst.rowColourAt,
 			)
+			inst.currentSearchIdx = 0
 		}
 	}
 
@@ -1199,6 +1210,10 @@ func (inst *DetailsTable) SetData(data []TableRow) error {
 
 func (inst *DetailsTable) SetInputCapture(capture func(event *tcell.EventKey) *tcell.EventKey) {
 	inst.table.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if moveHalfPageKey(inst.table, event, 0) {
+			return nil
+		}
+
 		switch event.Rune() {
 		case APP_KEY_BINDINGS.TextCopy:
 			var row, _ = inst.table.GetSelection()

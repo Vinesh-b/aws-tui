@@ -81,6 +81,12 @@ func NewServiceRootView(
 				currentIdx = (currentIdx + 1) % numItems
 				view.pageList.SetCurrentItem(currentIdx)
 				return nil
+			case APP_KEY_BINDINGS.MovePageTopRune:
+				view.pageList.SetCurrentItem(0)
+				return nil
+			case APP_KEY_BINDINGS.MovePageBottomRune:
+				view.pageList.SetCurrentItem(numItems - 1)
+				return nil
 			}
 		}
 

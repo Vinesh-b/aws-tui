@@ -39,6 +39,7 @@ The keys follow Vim where they can. `?` lists the keys of the selected pane, and
 | `Ctrl+P` | Show or hide the pages of the service | `toggleServicePages` |
 | `gT` / `gt` | Go to the page on the left / right | `pageBackSequence` / `pageForwardSequence` |
 | `Alt+Left` / `Alt+Right` | Go back / forward through the pages shown | `historyModKey` + `historyBack` / `historyForward` |
+| `Ctrl+O` | Go back through the pages shown, except while typing text | `historyBackKey` |
 | `Ctrl+K` / `Ctrl+J` | Move to the pane above / below | `viewFocusUp` / `viewFocusDown` |
 | `Ctrl+H` / `Ctrl+L` | Move to the pane on the left / right | `viewFocusLeft` / `viewFocusRight` |
 | `Alt+h` `Alt+j` `Alt+k` `Alt+l` | Move the split between two panes | `viewResizeModKey` + the move keys |
@@ -57,13 +58,15 @@ Going back and forward works like the history of a browser, and also across serv
 | Key | Does | Setting |
 |---|---|---|
 | `j` / `k` | Move down / up a row | `moveDown` / `moveUp` |
-| `gg` / `G` | Go to the first / last row | `moveTopSequence` / `moveBottom` |
+| `gg` / `G` | Go to the first / last row, also in lists and the services menu | `moveTopSequence` / `moveBottom` |
+| `0`, `^` / `$` | Go to the first / last column | `moveFirstColumn`, `moveLineStart` / `moveLineEnd` |
+| `Ctrl+U` / `Ctrl+D` | Move half a page up / down | `textViewPageUp` / `textViewPageDown` |
 | `PgDn` / `PgUp`, `Ctrl+F` / `Ctrl+B` | Move a page down / up | — |
 | `Enter` | Open the selected item | `done` |
 | `r` | Load the table again | `reset` |
 | `Ctrl+X` | Clear the table | `clearTable` |
 | `/` | Search the table | `find` |
-| `n` / `N` | Go to the next / previous match | `nextSearch` / `prevSearch` |
+| `n` / `N` | Go to the next / previous match from the cursor | `nextSearch` / `prevSearch` |
 | `y` | Copy the text of the cell | `textCopy` |
 | `gx` | Open the resource of the selected cell, if it is an ARN of a resource a page can show | `openLinkSequence` |
 | `o` | Sort by the selected column, then the other way, then as loaded. Columns of numbers are sorted as numbers, empty cells are last. | `sort` |
@@ -72,7 +75,7 @@ Going back and forward works like the history of a browser, and also across serv
 | `m` | Mark a log group to query with Insights | `mark` |
 | `x`, `dd` | Unmark a log group, delete a saved query, or delete a DynamoDB item. Queries and DynamoDB items are only deleted once it is confirmed. | `removeItem`, `removeItemSequence` |
 
-Tables that load their rows a page at a time, such as log events or S3 objects, load the next page when the cursor moves down from the last row (with `j`, Down, PgDn or `G`). The cursor stays where it was, so moving down again goes on into the new rows.
+Tables that load their rows a page at a time, such as log events or S3 objects, load the next page when the cursor moves down from the last row (with `j`, Down, PgDn, `Ctrl+D` or `G`). The cursor stays where it was, so moving down again goes on into the new rows.
 
 ### Details
 
@@ -88,10 +91,12 @@ Tables that load their rows a page at a time, such as log events or S3 objects, 
 |---|---|---|
 | `h` `j` `k` `l` | Move left, down, up, right | `moveLeft`, `moveDown`, `moveUp`, `moveRight` |
 | `w` / `b` | Move a word forward / back | `textViewWordRight` / `textViewWordLeft` |
-| `^` / `$` | Move to the start / end of the line | `moveLineStart` / `moveLineEnd` |
+| `0` / `$` | Move to the start / end of the line | `moveFirstColumn` / `moveLineEnd` |
+| `^` | Move to the first character of the line that is not blank | `moveLineStart` |
 | `gg` / `G` | Move to the top / bottom | `moveTopSequence` / `moveBottom` |
-| `Ctrl+U` / `Ctrl+D` | Move a page up / down | `textViewPageUp` / `textViewPageDown` |
-| `/`, `n` / `N` | Search, and go to the next / previous match | `find`, `nextSearch` / `prevSearch` |
+| `Ctrl+U` / `Ctrl+D` | Move half a page up / down | `textViewPageUp` / `textViewPageDown` |
+| `PgDn` / `PgUp`, `Ctrl+F` / `Ctrl+B` | Move a page down / up | — |
+| `/`, `n` / `N` | Search, and go to the next / previous match from the cursor | `find`, `nextSearch` / `prevSearch` |
 | `v` | Select text in visual mode | `textViewVisualMode` |
 | `y` | Copy the selected text, in visual mode | `textCopy` |
 | `Esc` | Go back to normal mode | `escape` |

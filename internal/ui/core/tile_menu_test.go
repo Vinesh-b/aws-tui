@@ -146,6 +146,8 @@ func TestTileMenu__MovesBetweenTiles(t *testing.T) {
 		{"arrows", slices.Concat(menuKey(tcell.KeyRight), menuKey(tcell.KeyDown), menuKey(tcell.KeyLeft)), "Delta"},
 		{"end", menuKey(tcell.KeyEnd), "Quit"},
 		{"home", slices.Concat(menuRunes("lj"), menuKey(tcell.KeyHome)), "Alpha"},
+		{"bottom key", menuRunes("G"), "Quit"},
+		{"top key", menuRunes("ljg"), "Alpha"},
 		{"page down stops at the last row", slices.Concat(menuKey(tcell.KeyPgDn), menuKey(tcell.KeyPgDn)), "Quit"},
 		{"page up stops at the first row", slices.Concat(menuRunes("j"), menuKey(tcell.KeyPgUp)), "Alpha"},
 	}

@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -31,6 +32,9 @@ type SearchableTextView struct {
 	title                string
 	vimMode              VimMode
 	readOnly             bool
+	// visualAnchor is the end of the selection of visual mode that stays, as
+	// the text area does not tell which end the cursor is
+	visualAnchor int
 }
 
 func NewSearchableTextView(title string, appContext *AppContext) *SearchableTextView {
@@ -105,10 +109,13 @@ func NewSearchableTextView(title string, appContext *AppContext) *SearchableText
 			FormatRune(APP_KEY_BINDINGS.MoveLeftRune),
 			FormatRune(APP_KEY_BINDINGS.MoveRightRune),
 		}, ","), "Move Up, Down, Left, Right", nil).
+		AddRune(APP_KEY_BINDINGS.MoveFirstColumn, "Move to start of line").
+		AddRune(APP_KEY_BINDINGS.MoveLineStartRune, "Move to first character that is not blank").
+		AddRune(APP_KEY_BINDINGS.MoveLineEndRune, "Move to end of line").
 		AddRune(APP_KEY_BINDINGS.TextViewWordRight, "Move forward one word").
 		AddRune(APP_KEY_BINDINGS.TextViewWordLeft, "Move back one word").
-		AddKey(APP_KEY_BINDINGS.TextViewPageUp, "Move page up").
-		AddKey(APP_KEY_BINDINGS.TextViewPageDown, "Move page down").
+		AddKey(APP_KEY_BINDINGS.TextViewPageUp, "Move half a page up").
+		AddKey(APP_KEY_BINDINGS.TextViewPageDown, "Move half a page down").
 		AddItem(FormatSequenceOr(APP_KEY_BINDINGS.MoveTopSequence, FormatRune(APP_KEY_BINDINGS.MovePageTopRune)), "Move to top", nil).
 		AddRune(APP_KEY_BINDINGS.MovePageBottomRune, "Move to bottom").
 		AddRune(APP_KEY_BINDINGS.TextViewVisualMode, "Visual mode to select Text").
@@ -248,12 +255,114 @@ func (inst *SearchableTextView) SetText(text string, cursorAtTheEnd bool) {
 	inst.syntaxArea.setText(text, cursorAtTheEnd)
 }
 
+// isCtrlLetter is whether the key is a letter pressed with Ctrl, whose rune is
+// the letter although it is not typed
+func isCtrlLetter(event *tcell.EventKey) bool {
+	return event.Key() >= tcell.KeyCtrlA && event.Key() <= tcell.KeyCtrlZ
+}
+
+// ctrlLetterKey is the event of the text area for a letter pressed with Ctrl:
+// Ctrl+F and Ctrl+B move a page, as in vim, and Ctrl+Q copies. The others do
+// nothing, as the text area would edit or select with some of them.
+func ctrlLetterKey(event *tcell.EventKey, mod tcell.ModMask) *tcell.EventKey {
+	switch event.Key() {
+	case tcell.KeyCtrlF:
+		return tcell.NewEventKey(tcell.KeyPgDn, 0, mod)
+	case tcell.KeyCtrlB:
+		return tcell.NewEventKey(tcell.KeyPgUp, 0, mod)
+	case tcell.KeyCtrlQ:
+		return event
+	}
+	return nil
+}
+
+// nextMatch is the index of the first match that starts after the cursor, or
+// the first of all when there is none. The match a search went to is selected,
+// and the cursor counts as at its start.
+func (inst *SearchableTextView) nextMatch() int {
+	var _, cursor, _ = inst.textArea.GetSelection()
+	for i, pos := range inst.searchPositions {
+		if pos[0] > cursor {
+			return i
+		}
+	}
+	return 0
+}
+
+// prevMatch is the index of the last match that starts before the cursor, or
+// the last of all when there is none
+func (inst *SearchableTextView) prevMatch() int {
+	var _, cursor, _ = inst.textArea.GetSelection()
+	for i, pos := range slices.Backward(inst.searchPositions) {
+		if pos[0] < cursor {
+			return i
+		}
+	}
+	return len(inst.searchPositions) - 1
+}
+
+// cursorPos is where the cursor is, as a position in the text
+func (inst *SearchableTextView) cursorPos() int {
+	var _, start, end = inst.textArea.GetSelection()
+	if inst.vimMode == VimModeVisual && end == inst.visualAnchor {
+		return start
+	}
+	return end
+}
+
+// pressKey gives the key to the text area count times, past the keys of this
+// view. With Shift it moves the cursor end of the selection.
+func (inst *SearchableTextView) pressKey(key tcell.Key, mod tcell.ModMask, count int) {
+	var capture = inst.textArea.GetInputCapture()
+	inst.textArea.SetInputCapture(nil)
+	defer inst.textArea.SetInputCapture(capture)
+
+	var handler = inst.textArea.InputHandler()
+	for range count {
+		handler(tcell.NewEventKey(key, 0, mod), func(tview.Primitive) {})
+	}
+}
+
+func (inst *SearchableTextView) moveHalfPage(key tcell.Key, mod tcell.ModMask) {
+	var _, _, _, height = inst.textArea.GetInnerRect()
+	inst.pressKey(key, mod, halfPage(height))
+}
+
+// moveToLineStart moves to the start of the line of the text, which can be
+// some rows up when it is wrapped
+func (inst *SearchableTextView) moveToLineStart(mod tcell.ModMask) {
+	var start = lineStart(inst.textArea.GetText(), inst.cursorPos())
+	inst.pressKey(tcell.KeyHome, mod, 1)
+	for pos := inst.cursorPos(); pos > start; {
+		inst.pressKey(tcell.KeyLeft, mod, 1)
+		inst.pressKey(tcell.KeyHome, mod, 1)
+		var moved = inst.cursorPos()
+		if moved >= pos {
+			return
+		}
+		pos = moved
+	}
+}
+
+func (inst *SearchableTextView) moveToFirstNonBlank(mod tcell.ModMask) {
+	var text, pos = inst.textArea.GetText(), inst.cursorPos()
+	var indent = firstNonBlank(text, pos) - lineStart(text, pos)
+	inst.moveToLineStart(mod)
+	inst.pressKey(tcell.KeyRight, mod, indent)
+}
+
 func (inst *SearchableTextView) baseKeyInuptHandler(event *tcell.EventKey) *tcell.EventKey {
 	if event == nil {
 		return nil
 	}
 
 	switch event.Key() {
+	case APP_KEY_BINDINGS.TextViewPageUp, APP_KEY_BINDINGS.TextViewPageDown:
+		// These can be keys the text area edits with, but only move here
+		if inst.vimMode == VimModeInsert {
+			return nil
+		}
+		return event
 	case // Disable text area default edititing key events
 		tcell.KeyCtrlY, tcell.KeyCtrlZ, tcell.KeyCtrlX, tcell.KeyCtrlV,
 		tcell.KeyCtrlH, tcell.KeyCtrlD, tcell.KeyCtrlK, tcell.KeyCtrlW,
@@ -281,13 +390,18 @@ func (inst *SearchableTextView) normalModeInputHandler(event *tcell.EventKey) *t
 
 	switch event.Key() {
 	case APP_KEY_BINDINGS.TextViewPageUp:
-		return tcell.NewEventKey(tcell.KeyPgUp, 0, 0)
+		inst.moveHalfPage(tcell.KeyUp, tcell.ModNone)
+		return nil
 	case APP_KEY_BINDINGS.TextViewPageDown:
-		return tcell.NewEventKey(tcell.KeyPgDn, 0, 0)
+		inst.moveHalfPage(tcell.KeyDown, tcell.ModNone)
+		return nil
 	case APP_KEY_BINDINGS.TextViewRedo:
 		return tcell.NewEventKey(tcell.KeyCtrlY, 0, 0)
 	}
 
+	if isCtrlLetter(event) {
+		return ctrlLetterKey(event, tcell.ModNone)
+	}
 	if unicode.IsControl(event.Rune()) {
 		return event
 	}
@@ -297,6 +411,7 @@ func (inst *SearchableTextView) normalModeInputHandler(event *tcell.EventKey) *t
 	switch event.Rune() {
 	case APP_KEY_BINDINGS.TextViewVisualMode:
 		inst.vimMode = VimModeVisual
+		_, inst.visualAnchor, _ = inst.textArea.GetSelection()
 		return nil
 	case APP_KEY_BINDINGS.TextViewInsertMode:
 		if !inst.readOnly {
@@ -311,8 +426,12 @@ func (inst *SearchableTextView) normalModeInputHandler(event *tcell.EventKey) *t
 		return tcell.NewEventKey(tcell.KeyLeft, 0, 0)
 	case APP_KEY_BINDINGS.MoveRightRune:
 		return tcell.NewEventKey(tcell.KeyRight, 0, 0)
+	case APP_KEY_BINDINGS.MoveFirstColumn:
+		inst.moveToLineStart(tcell.ModNone)
+		return nil
 	case APP_KEY_BINDINGS.MoveLineStartRune:
-		return tcell.NewEventKey(tcell.KeyCtrlA, 0, 0)
+		inst.moveToFirstNonBlank(tcell.ModNone)
+		return nil
 	case APP_KEY_BINDINGS.MoveLineEndRune:
 		return tcell.NewEventKey(tcell.KeyCtrlE, 0, 0)
 	case APP_KEY_BINDINGS.MovePageTopRune:
@@ -329,14 +448,14 @@ func (inst *SearchableTextView) normalModeInputHandler(event *tcell.EventKey) *t
 	case APP_KEY_BINDINGS.TextViewWordLeft:
 		return tcell.NewEventKey(tcell.KeyLeft, 0, tcell.ModCtrl)
 	case APP_KEY_BINDINGS.NextSearch:
-		if searchCount := len(inst.searchPositions); searchCount > 0 {
+		if len(inst.searchPositions) > 0 {
 			updateSearch = true
-			inst.nextSearchPosition = (inst.nextSearchPosition + 1) % searchCount
+			inst.nextSearchPosition = inst.nextMatch()
 		}
 	case APP_KEY_BINDINGS.PrevSearch:
-		if searchCount := len(inst.searchPositions); searchCount > 0 {
+		if len(inst.searchPositions) > 0 {
 			updateSearch = true
-			inst.nextSearchPosition = (inst.nextSearchPosition - 1 + searchCount) % searchCount
+			inst.nextSearchPosition = inst.prevMatch()
 		}
 	case APP_KEY_BINDINGS.TextViewUndo:
 		return tcell.NewEventKey(tcell.KeyCtrlZ, 0, 0)
@@ -359,13 +478,18 @@ func (inst *SearchableTextView) visualModeInputHandler(event *tcell.EventKey) *t
 
 	switch event.Key() {
 	case APP_KEY_BINDINGS.TextViewPageUp:
-		return tcell.NewEventKey(tcell.KeyPgUp, 0, 0)
+		inst.moveHalfPage(tcell.KeyUp, tcell.ModShift)
+		return nil
 	case APP_KEY_BINDINGS.TextViewPageDown:
-		return tcell.NewEventKey(tcell.KeyPgDn, 0, 0)
+		inst.moveHalfPage(tcell.KeyDown, tcell.ModShift)
+		return nil
 	case APP_KEY_BINDINGS.TextViewRedo:
 		return tcell.NewEventKey(tcell.KeyCtrlY, 0, 0)
 	}
 
+	if isCtrlLetter(event) {
+		return ctrlLetterKey(event, tcell.ModShift)
+	}
 	if unicode.IsControl(event.Rune()) {
 		return event
 	}
@@ -384,20 +508,26 @@ func (inst *SearchableTextView) visualModeInputHandler(event *tcell.EventKey) *t
 		return tcell.NewEventKey(tcell.KeyLeft, 0, tcell.ModShift)
 	case APP_KEY_BINDINGS.MoveRightRune:
 		return tcell.NewEventKey(tcell.KeyRight, 0, tcell.ModShift)
+	case APP_KEY_BINDINGS.MoveFirstColumn:
+		inst.moveToLineStart(tcell.ModShift)
+		return nil
 	case APP_KEY_BINDINGS.MoveLineStartRune:
-		return tcell.NewEventKey(tcell.KeyCtrlA, 0, tcell.ModShift)
+		inst.moveToFirstNonBlank(tcell.ModShift)
+		return nil
 	case APP_KEY_BINDINGS.MoveLineEndRune:
 		return tcell.NewEventKey(tcell.KeyCtrlE, 0, tcell.ModShift)
 	case APP_KEY_BINDINGS.MovePageTopRune:
 		var _, _, end = inst.textArea.GetSelection()
 		// Select always places the cursor at the end of selection, workaround TBD
 		inst.textArea.Select(end, 0)
+		inst.visualAnchor = 0
 		// The cursor stays at the end of the selection, so show the top directly
 		inst.textArea.SetOffset(0, 0)
 		return nil
 	case APP_KEY_BINDINGS.MovePageBottomRune:
 		var _, start, _ = inst.textArea.GetSelection()
 		inst.textArea.Select(start, inst.textArea.GetTextLength())
+		inst.visualAnchor = start
 		inst.scrollToCursor()
 		return nil
 	case APP_KEY_BINDINGS.TextViewWordRight:

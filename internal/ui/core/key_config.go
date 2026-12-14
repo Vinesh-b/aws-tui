@@ -27,11 +27,11 @@ var keyBindingConflictGroups = [][]string{
 	{
 		"help", "reset", "find", "textCopy",
 		"moveUp", "moveDown", "moveTop", "moveBottom", "mark", "follow", "timeRange", "filter", "removeItem",
-		"commandLine",
+		"commandLine", "moveFirstColumn", "moveLineStart", "moveLineEnd",
 	},
 	{
 		"help", "find", "nextSearch", "prevSearch", "moveUp", "moveDown",
-		"moveLeft", "moveRight", "moveLineStart", "moveLineEnd", "moveTop",
+		"moveLeft", "moveRight", "moveFirstColumn", "moveLineStart", "moveLineEnd", "moveTop",
 		"moveBottom", "textCopy", "textViewWordRight", "textViewWordLeft",
 		"textViewUndo", "textViewVisualMode", "textViewInsertMode",
 		"commandLine",
@@ -52,6 +52,23 @@ var keyBindingConflictGroups = [][]string{
 	{"runQuery", "textViewPageUp"},
 	{"runQuery", "textViewPageDown"},
 	{"runQuery", "textViewRedo"},
+	{"runQuery", "historyBackKey"},
+	// The tables have these keys too
+	{"textViewPageUp", "textViewPageDown", "clearTable", "done"},
+	// The back key is taken before the views get theirs, which may share their
+	// keys with one another
+	{"historyBackKey", "escape"},
+	{"historyBackKey", "done"},
+	{"historyBackKey", "toggleServicesMenu"},
+	{"historyBackKey", "toggleServicePages"},
+	{"historyBackKey", "clearTable"},
+	{"historyBackKey", "viewFocusUp"},
+	{"historyBackKey", "viewFocusDown"},
+	{"historyBackKey", "viewFocusLeft"},
+	{"historyBackKey", "viewFocusRight"},
+	{"historyBackKey", "textViewPageUp"},
+	{"historyBackKey", "textViewPageDown"},
+	{"historyBackKey", "textViewRedo"},
 }
 
 func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
@@ -69,6 +86,7 @@ func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
 		"historyModKey":      {mod: &bindings.HistoryModKey},
 		"historyBack":        {key: &bindings.HistoryBack},
 		"historyForward":     {key: &bindings.HistoryForward},
+		"historyBackKey":     {key: &bindings.HistoryBackKey},
 		"viewFocusUp":        {key: &bindings.ViewFocusUp},
 		"viewFocusDown":      {key: &bindings.ViewFocusDown},
 		"viewFocusLeft":      {key: &bindings.ViewFocusLeft},
@@ -80,6 +98,7 @@ func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
 		"moveDown":           {rune: &bindings.MoveDownRune},
 		"moveLeft":           {rune: &bindings.MoveLeftRune},
 		"moveRight":          {rune: &bindings.MoveRightRune},
+		"moveFirstColumn":    {rune: &bindings.MoveFirstColumn},
 		"moveLineStart":      {rune: &bindings.MoveLineStartRune},
 		"moveLineEnd":        {rune: &bindings.MoveLineEndRune},
 		"moveTop":            {rune: &bindings.MovePageTopRune},

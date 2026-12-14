@@ -15,7 +15,7 @@ import (
 // The keys that have a binding, such as the moves and visual mode, take it
 // from the bindings, as the text views do. The others are vim's: a A I o O to
 // insert, x X D C s S, the operators d c y with a motion or doubled, p P, e
-// and 0, and counts before any of them.
+// and counts before any of them.
 type textAreaVim struct {
 	mode VimMode
 	// count is the count typed before a command, or 0
@@ -134,6 +134,11 @@ func (inst *TextArea) handleInsertKey(event *tcell.EventKey, edit func(event *tc
 	edit(event)
 }
 
+func (inst *TextArea) halfPage() int {
+	var _, _, _, height = inst.GetInnerRect()
+	return halfPage(height)
+}
+
 func vimKey(key tcell.Key) *tcell.EventKey {
 	return tcell.NewEventKey(key, 0, tcell.ModNone)
 }
@@ -160,9 +165,9 @@ func (inst *TextArea) handleNormalKey(event *tcell.EventKey, edit func(event *tc
 		}
 		switch event.Key() {
 		case keys.TextViewPageUp:
-			repeatKey(edit, tcell.KeyPgUp, tcell.ModNone, count)
+			repeatKey(edit, tcell.KeyUp, tcell.ModNone, count*inst.halfPage())
 		case keys.TextViewPageDown:
-			repeatKey(edit, tcell.KeyPgDn, tcell.ModNone, count)
+			repeatKey(edit, tcell.KeyDown, tcell.ModNone, count*inst.halfPage())
 		case keys.TextViewRedo:
 			repeatKey(edit, tcell.KeyCtrlY, tcell.ModNone, count)
 		case tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight,
@@ -347,7 +352,7 @@ func (inst *TextArea) vimMotion(
 				target = nextRunePos(text, target)
 			}
 		}
-	case '0':
+	case keys.MoveFirstColumn:
 		target = start
 	case keys.MoveLineStartRune:
 		target = firstNonBlank(text, pos)
@@ -538,6 +543,12 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 		switch event.Key() {
 		case keys.Escape:
 			leave()
+		case keys.TextViewPageUp:
+			vim.count = vim.takeCount() * inst.halfPage()
+			inst.moveVisual(keys.MoveUpRune, edit)
+		case keys.TextViewPageDown:
+			vim.count = vim.takeCount() * inst.halfPage()
+			inst.moveVisual(keys.MoveDownRune, edit)
 		case tcell.KeyLeft:
 			inst.moveVisual(keys.MoveLeftRune, edit)
 		case tcell.KeyRight:

@@ -50,6 +50,17 @@ func NewTabView(appCtx *AppContext) *TabView {
 				view.list.SetCurrentItem(currentIdx)
 				view.list.GetItemSelectedFunc(currentIdx)()
 				return nil
+			case APP_KEY_BINDINGS.MovePageTopRune, APP_KEY_BINDINGS.MovePageBottomRune:
+				if numItems == 0 {
+					return nil
+				}
+				currentIdx = 0
+				if event.Rune() == APP_KEY_BINDINGS.MovePageBottomRune {
+					currentIdx = numItems - 1
+				}
+				view.list.SetCurrentItem(currentIdx)
+				view.list.GetItemSelectedFunc(currentIdx)()
+				return nil
 			}
 		}
 

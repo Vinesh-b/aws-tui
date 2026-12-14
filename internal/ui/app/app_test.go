@@ -269,6 +269,41 @@ func TestCreateApplication__HistoryKeysGoBackAndForwardBetweenServices(t *testin
 	uitest.AwaitScreenText(t, tuiApp, screen, "The bar at the bottom of a service")
 }
 
+func pressBackKey(app *tview.Application) {
+	app.QueueEvent(tcell.NewEventKey(core.APP_KEY_BINDINGS.HistoryBackKey, 0, tcell.ModCtrl))
+}
+
+func TestCreateApplication__BackKeyGoesBackWithoutAModifier(t *testing.T) {
+	var tuiApp, screen = startApp(t)
+	openSettings(tuiApp)
+	awaitInUse(t, tuiApp, screen, "Default")
+	typeRunes(tuiApp, ":help")
+	pressEnter(tuiApp)
+	uitest.AwaitScreenText(t, tuiApp, screen, "The bar at the bottom of a service")
+
+	pressBackKey(tuiApp)
+
+	awaitInUse(t, tuiApp, screen, "Default")
+}
+
+func TestCreateApplication__BackKeyIsLeftToTextInputs(t *testing.T) {
+	var tuiApp, screen = startApp(t)
+	openSettings(tuiApp)
+	awaitInUse(t, tuiApp, screen, "Default")
+	typeRunes(tuiApp, ":cloudwatchlogs")
+	pressEnter(tuiApp)
+	uitest.AwaitScreenText(t, tuiApp, screen, "Log Group Details")
+
+	// The command is still typed and run after the key, on the same page
+	typeRunes(tuiApp, ":no")
+	pressBackKey(tuiApp)
+	typeRunes(tuiApp, "pe")
+	pressEnter(tuiApp)
+
+	uitest.AwaitScreenText(t, tuiApp, screen, "not a command or service: nope")
+	uitest.AwaitScreenText(t, tuiApp, screen, "Log Group Details")
+}
+
 func typeRunes(app *tview.Application, text string) {
 	for _, r := range text {
 		app.QueueEvent(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))

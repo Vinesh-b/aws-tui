@@ -534,18 +534,25 @@ func (inst *tileGrid) InputHandler() func(event *tcell.EventKey, setFocus func(p
 		case tcell.KeyPgDn:
 			inst.moveRows(pageRows, false)
 		case tcell.KeyHome, tcell.KeyEnd:
-			if rows := layout.allRows(); len(rows) > 0 {
-				var row, column = 0, 0
-				if event.Key() == tcell.KeyEnd {
-					row = len(rows) - 1
-					column = len(rows[row]) - 1
-				}
-				inst.selected = rows[row][column].item
-			}
+			inst.moveToEdge(event.Key() == tcell.KeyEnd)
 		case tcell.KeyEnter:
 			inst.open(inst.selected)
 		}
 	})
+}
+
+// moveToEdge selects the last item, or else the first
+func (inst *tileGrid) moveToEdge(last bool) {
+	var rows = inst.currentLayout().allRows()
+	if len(rows) == 0 {
+		return
+	}
+	var row, column = 0, 0
+	if last {
+		row = len(rows) - 1
+		column = len(rows[row]) - 1
+	}
+	inst.selected = rows[row][column].item
 }
 
 func (inst *tileGrid) handleRune(r rune) {
@@ -561,6 +568,12 @@ func (inst *tileGrid) handleRune(r rune) {
 		return
 	case APP_KEY_BINDINGS.MoveRightRune:
 		inst.moveItems(1)
+		return
+	case APP_KEY_BINDINGS.MovePageTopRune:
+		inst.moveToEdge(false)
+		return
+	case APP_KEY_BINDINGS.MovePageBottomRune:
+		inst.moveToEdge(true)
 		return
 	case ' ':
 		inst.open(inst.selected)

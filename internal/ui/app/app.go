@@ -686,6 +686,15 @@ func newApplication(
 
 		}
 
+		// It comes before the keys with the history modifier, which could be
+		// Ctrl and then take it
+		if event.Key() == core.APP_KEY_BINDINGS.HistoryBackKey && !core.TypesText(app.GetFocus()) {
+			if nav.Back() {
+				serviceListHidden = true
+			}
+			return nil
+		}
+
 		if event.Modifiers() == core.APP_KEY_BINDINGS.HistoryModKey {
 			var moved bool
 			switch event.Key() {

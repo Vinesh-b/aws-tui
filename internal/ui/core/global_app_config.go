@@ -68,6 +68,7 @@ type KeyBindings struct {
 	HistoryModKey      tcell.ModMask
 	HistoryBack        tcell.Key
 	HistoryForward     tcell.Key
+	HistoryBackKey     tcell.Key
 	ViewFocusUp        tcell.Key
 	ViewFocusDown      tcell.Key
 	ViewFocusLeft      tcell.Key
@@ -79,6 +80,7 @@ type KeyBindings struct {
 	MoveDownRune       rune
 	MoveLeftRune       rune
 	MoveRightRune      rune
+	MoveFirstColumn    rune
 	MoveLineStartRune  rune
 	MoveLineEndRune    rune
 	MovePageTopRune    rune
@@ -134,6 +136,7 @@ var APP_KEY_BINDINGS = KeyBindings{
 	HistoryModKey:      tcell.ModAlt,
 	HistoryBack:        tcell.KeyLeft,
 	HistoryForward:     tcell.KeyRight,
+	HistoryBackKey:     tcell.KeyCtrlO,
 	ViewFocusUp:        tcell.KeyCtrlK,
 	ViewFocusDown:      tcell.KeyCtrlJ,
 	ViewFocusLeft:      tcell.KeyCtrlH,
@@ -145,6 +148,7 @@ var APP_KEY_BINDINGS = KeyBindings{
 	MoveDownRune:       'j',
 	MoveLeftRune:       'h',
 	MoveRightRune:      'l',
+	MoveFirstColumn:    '0',
 	MoveLineStartRune:  '^',
 	MoveLineEndRune:    '$',
 	MovePageTopRune:    'g',
