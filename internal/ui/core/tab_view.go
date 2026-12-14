@@ -109,6 +109,14 @@ func (inst *TabView) GetTabDisplayView() *tview.Pages {
 	return inst.pages
 }
 
+// TabKeyHandler is implemented by views with tabs, and by those that pass the
+// keys on to the views with tabs they contain.
+type TabKeyHandler interface {
+	// HandleTabKey switches tabs with the keys for it, wherever the focus is.
+	// Returns false for the other keys, and without tabs to switch.
+	HandleTabKey(event *tcell.EventKey) bool
+}
+
 type TabViewHorizontal struct {
 	*tview.Flex
 	pages           *tview.Pages
@@ -135,19 +143,10 @@ func NewTabViewHorizontal(appCtx *AppContext) *TabViewHorizontal {
 	}
 
 	view.Flex.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		switch event.Key() {
-		case tcell.KeyRune:
-			if idx, ok := tabNumberKey(event); ok && idx < len(view.orderedTabs) && !isTextEntry(appCtx.App.GetFocus()) {
-				view.SwitchToTab(view.orderedTabs[idx])
-				return nil
-			}
-		case tcell.KeyTab:
-			view.currentTabIdx = (view.currentTabIdx + 1) % len(view.orderedTabs)
-			view.SwitchToTab(view.orderedTabs[view.currentTabIdx])
-			return nil
-		case tcell.KeyBacktab:
-			view.currentTabIdx = (view.currentTabIdx - 1 + len(view.orderedTabs)) % len(view.orderedTabs)
-			view.SwitchToTab(view.orderedTabs[view.currentTabIdx])
+		if _, isNumber := tabNumberKey(event); isNumber && isTextEntry(appCtx.App.GetFocus()) {
+			return event
+		}
+		if view.HandleTabKey(event) {
 			return nil
 		}
 		return event
@@ -293,6 +292,36 @@ func (inst *TabViewHorizontal) SwitchToTab(name string) *TabViewHorizontal {
 		}
 	}
 	return inst
+}
+
+// HandleTabKey switches to the next, previous or numbered tab. A number past the
+// last tab is taken as well, so that it doesn't reach the tabs of another view.
+func (inst *TabViewHorizontal) HandleTabKey(event *tcell.EventKey) bool {
+	var count = len(inst.orderedTabs)
+	if count == 0 {
+		return false
+	}
+
+	var next int
+	switch event.Key() {
+	case tcell.KeyTab:
+		next = (inst.currentTabIdx + 1) % count
+	case tcell.KeyBacktab:
+		next = (inst.currentTabIdx - 1 + count) % count
+	case tcell.KeyRune:
+		var idx, ok = tabNumberKey(event)
+		if !ok {
+			return false
+		}
+		if idx >= count {
+			return true
+		}
+		next = idx
+	default:
+		return false
+	}
+	inst.SwitchToTab(inst.orderedTabs[next])
+	return true
 }
 
 func (inst *TabViewHorizontal) GetTab(name string) *ServicePageView {

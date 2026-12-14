@@ -46,7 +46,8 @@ The keys follow Vim where they can. `?` lists the keys of the selected pane, and
 | `Ctrl+G` | Run the query from anywhere on the Athena and Logs Insights pages, also while typing it | `runQuery` |
 | `Esc` | Hide a floating view, such as a menu or a search | `escape` |
 | `?` | Show the keys of the selected pane | `help` |
-| `1`–`9` | Go to a tab, in views with tabs | — |
+| `1`–`9` | Go to a tab, in views with tabs and the panes beside them | — |
+| `Tab` / `Shift+Tab` | Go to the next / previous tab, in views with tabs and the panes beside them | — |
 
 Going back and forward works like the history of a browser, and also across services: after following a link, such as the log group of a lambda, going back returns to where the link was. Switching profile or region starts the history again, as the pages are loaded again.
 

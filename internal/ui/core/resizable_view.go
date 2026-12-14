@@ -101,12 +101,16 @@ type splitPane interface {
 func (inst *ResizableView) isResizableView() {}
 
 // InputHandler swaps the panes with the swap key, unless the focus is in a
-// split inside one of the panes, which swaps instead. Every other key goes to
+// split inside one of the panes, which swaps instead. The keys that switch tabs
+// go to the tabs of either pane, unless text is typed. Every other key goes to
 // the panes, after the resize keys.
 func (inst *ResizableView) InputHandler() func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
 	var handler = inst.Flex.InputHandler()
 	return func(event *tcell.EventKey, setFocus func(p tview.Primitive)) {
 		inst.syncFocusedPane()
+		if !isTextEntry(inst.appCtx.App.GetFocus()) && inst.HandleTabKey(event) {
+			return
+		}
 		if !isSwapKey(event) {
 			handler(event, setFocus)
 			return
@@ -120,6 +124,22 @@ func (inst *ResizableView) InputHandler() func(event *tcell.EventKey, setFocus f
 		}
 		inst.swapPanes()
 	}
+}
+
+// HandleTabKey switches the tabs of the focused pane, or else those of the
+// other one, so the tabs beside a list are switched while the list keeps the
+// focus
+func (inst *ResizableView) HandleTabKey(event *tcell.EventKey) bool {
+	var first, second = inst.view1, inst.view2
+	if inst.view2.HasFocus() {
+		first, second = second, first
+	}
+	for _, pane := range []View{first, second} {
+		if tabs, ok := pane.(TabKeyHandler); ok && tabs.HandleTabKey(event) {
+			return true
+		}
+	}
+	return false
 }
 
 func isSwapKey(event *tcell.EventKey) bool {
