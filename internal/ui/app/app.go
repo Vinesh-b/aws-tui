@@ -524,6 +524,7 @@ func newApplication(
 	var store = &settingsStore{path: options.settingsPath, saved: saved}
 	appContext.DownloadDir = saved.Files.DownloadDir
 	appContext.QueriesPath = settings.QueriesPath(options.settingsPath)
+	appContext.AthenaQueriesPath = settings.AthenaQueriesPath(options.settingsPath)
 
 	for _, problem := range problems {
 		inAppLogger.Print(problem)

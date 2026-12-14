@@ -75,6 +75,7 @@ func NewQueryPageView(
 	resultsTable.ErrorMessageCallback = errorHandler
 	recordView.ErrorMessageCallback = errorHandler
 
+	queryView.SetResultColumnsFunc(resultsTable.Columns)
 	queryView.RunButton.SetSelectedFunc(view.RunQuery)
 	queryView.StopButton.SetSelectedFunc(resultsTable.StopQuery)
 
@@ -102,6 +103,7 @@ func (inst *QueryPageView) RunQuery() {
 	if !inst.ResultsTable.ExecuteQuery(query) {
 		return
 	}
+	inst.QueryView.RememberQuery(query)
 	inst.RecordView.SetText("", false)
 	inst.serviceCtx.App.SetFocus(inst.ResultsTable)
 }

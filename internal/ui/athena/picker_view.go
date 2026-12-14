@@ -75,6 +75,19 @@ func (inst *PickerView) IsLoading() bool {
 	return inst.loading
 }
 
+// Prefer picks the name, or has it picked once the names are loaded. A name
+// that is not one of those loaded is left out.
+func (inst *PickerView) Prefer(name string) {
+	var index = slices.Index(inst.names, name)
+	if name == "" || (index < 0 && len(inst.names) > 0) {
+		return
+	}
+	inst.picked = name
+	if index >= 0 && name != inst.Picked() {
+		inst.SetCurrentOption(index)
+	}
+}
+
 // show puts the names in and picks one of them, without calling the picked
 // func. The text is shown in place of a name when there are none.
 func (inst *PickerView) show(names []string, emptyText string) {

@@ -19,6 +19,8 @@ import (
 
 type databaseRef struct{ catalog, database string }
 
+type tableRef struct{ catalog, database, table string }
+
 type Api struct {
 	awsapi.AthenaApi
 
@@ -28,6 +30,7 @@ type Api struct {
 	// databases are by data source, and tables by database
 	databases map[string][]string
 	tables    map[databaseRef][]string
+	columns   map[tableRef][]string
 	// databasesGates hold ListDatabases back, by data source
 	databasesGates map[string]<-chan struct{}
 	// executions are given one for each time the state is asked for, and the
@@ -46,6 +49,7 @@ type Api struct {
 	stopped      []string
 	polls        int
 	tokens       []string
+	tablesAsked  []string
 }
 
 type Option func(*Api)
@@ -74,6 +78,12 @@ func WithTables(catalog string, database string, names ...string) Option {
 	return func(f *Api) { f.tables[databaseRef{catalog, database}] = slices.Clone(names) }
 }
 
+// WithColumns gives the columns of the table, the last of which it is
+// partitioned by
+func WithColumns(catalog string, database string, table string, names ...string) Option {
+	return func(f *Api) { f.columns[tableRef{catalog, database, table}] = slices.Clone(names) }
+}
+
 // WithExecutions sets what GetQueryExecution gives: the first the first time it
 // is asked, and so on, then the last of them every time after that. With none
 // the query has succeeded. A query that was stopped is cancelled.
@@ -97,6 +107,7 @@ func New(options ...Option) *Api {
 	var f = &Api{
 		databases:      map[string][]string{},
 		tables:         map[databaseRef][]string{},
+		columns:        map[tableRef][]string{},
 		databasesGates: map[string]<-chan struct{}{},
 		pages:          map[string]awsapi.AthenaResultsPage{},
 	}
@@ -135,6 +146,13 @@ func (f *Api) CatalogLoads() int {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	return f.catalogLoads
+}
+
+// TablesAsked gives the names GetTable was called with, oldest first
+func (f *Api) TablesAsked() []string {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.tablesAsked)
 }
 
 // Queries gives each query started, oldest first
@@ -208,6 +226,25 @@ func (f *Api) ListTables(ctx context.Context, catalog string, database string) (
 		tables = append(tables, types.TableMetadata{Name: aws.String(name)})
 	}
 	return tables, f.sourcesErr
+}
+
+func (f *Api) GetTable(
+	ctx context.Context, catalog string, database string, table string,
+) (types.TableMetadata, error) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.tablesAsked = append(f.tablesAsked, table)
+	var metadata = types.TableMetadata{Name: aws.String(table)}
+	var names = f.columns[tableRef{catalog, database, table}]
+	for idx, name := range names {
+		var column = types.Column{Name: aws.String(name)}
+		if idx == len(names)-1 {
+			metadata.PartitionKeys = append(metadata.PartitionKeys, column)
+		} else {
+			metadata.Columns = append(metadata.Columns, column)
+		}
+	}
+	return metadata, f.sourcesErr
 }
 
 // StartQuery starts the query, which is given the id query-1 for the first

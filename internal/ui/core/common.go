@@ -34,6 +34,9 @@ type AppContext struct {
 	// QueriesPath is the file the Logs Insights queries are kept in, which is
 	// empty if they are not kept
 	QueriesPath string
+	// AthenaQueriesPath is the file the Athena queries are kept in, which is
+	// empty if they are not kept
+	AthenaQueriesPath string
 
 	// clients are the api clients of the profile and region in use, which are
 	// built from clientsConfig when they are first asked for, and refuse what

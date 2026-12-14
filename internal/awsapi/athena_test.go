@@ -79,6 +79,26 @@ func TestAthenaListTablesAsksForThoseOfTheDatabaseSortedByName(t *testing.T) {
 	}
 }
 
+func TestAthenaGetTableAsksForItByNameWithItsColumns(t *testing.T) {
+	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
+		return athenaResponse(`{"TableMetadata":{"Name":"orders","Columns":[{"Name":"id","Type":"int"}],"PartitionKeys":[{"Name":"day"}]}}`)
+	})
+
+	var table, err = NewAthenaApi(fake.clients, testLogger()).GetTable(context.Background(), "AwsDataCatalog", "sales", "orders")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(table.Columns) != 1 || aws.ToString(table.Columns[0].Name) != "id" || len(table.PartitionKeys) != 1 {
+		t.Errorf("table = %+v, want its column and partition key", table)
+	}
+	for _, want := range []string{`"CatalogName":"AwsDataCatalog"`, `"DatabaseName":"sales"`, `"TableName":"orders"`} {
+		if body := fake.requestBody(0); !strings.Contains(body, want) {
+			t.Errorf("request = %s, want %s in it", body, want)
+		}
+	}
+}
+
 func TestAthenaListWorkGroupsLeavesOutThoseThatAreDisabled(t *testing.T) {
 	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
 		return athenaResponse(`{"WorkGroups":[{"Name":"primary","State":"ENABLED"},{"Name":"old","State":"DISABLED"},{"Name":"analysts","State":"ENABLED"}]}`)

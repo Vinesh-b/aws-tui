@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"aws-tui/internal/awsapi"
+	"aws-tui/internal/settings"
 	"aws-tui/internal/ui/core"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -20,17 +21,26 @@ const (
 )
 
 // QueryInputView is the form of a query: its SQL beside the tables it can
-// read, and the data source, database and workgroup it runs in
+// read and the saved queries, and the data source, database and workgroup it
+// runs in
 type QueryInputView struct {
 	*tview.Flex
 	CatalogView   *PickerView
 	DatabaseView  *PickerView
 	WorkGroupView *PickerView
 	TablesTable   *TablesTable
+	SavedTable    *SavedQueriesTable
 	RunButton     *core.Button
 	StopButton    *core.Button
 
 	queryTextArea *core.TextArea
+	nameInput     *core.InputField
+	saveButton    *core.Button
+	// tables and columns are suggested as the query is typed, with the columns
+	// of the results
+	tables        []string
+	columns       *tableColumns
+	resultColumns func() []string
 	serviceCtx    *core.ServiceContext[awsapi.AthenaApi]
 }
 
@@ -42,9 +52,14 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		DatabaseView:  NewPickerView("Database ", defaultDatabase, appCtx),
 		WorkGroupView: NewPickerView("Workgroup ", defaultWorkGroup, appCtx),
 		TablesTable:   NewTablesTable(serviceCtx),
+		SavedTable:    NewSavedQueriesTable(appCtx),
 		RunButton:     core.NewButton("Run", appCtx.Theme),
 		StopButton:    core.NewButton("Stop", appCtx.Theme),
 		queryTextArea: core.NewTextArea("Query", appCtx),
+		nameInput:     core.NewInputField(appCtx.Theme),
+		saveButton:    core.NewButton("Save", appCtx.Theme),
+		columns:       newTableColumns(serviceCtx),
+		resultColumns: func() []string { return nil },
 		serviceCtx:    serviceCtx,
 	}
 
@@ -54,7 +69,8 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		AddItem(
 			tview.NewFlex().SetDirection(tview.FlexColumn).
 				AddItem(view.queryTextArea, 0, 2, true).
-				AddItem(view.TablesTable, 0, 1, false),
+				AddItem(view.TablesTable, 0, 1, false).
+				AddItem(view.SavedTable, 0, 1, false),
 			0, 1, true,
 		).
 		AddItem(
@@ -68,6 +84,10 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		).
 		AddItem(
 			tview.NewFlex().SetDirection(tview.FlexColumn).
+				AddItem(view.nameInput, 0, 2, false).
+				AddItem(separator, 1, 0, false).
+				AddItem(view.saveButton, 0, 1, false).
+				AddItem(separator, 1, 0, false).
 				AddItem(view.RunButton, 0, 1, false).
 				AddItem(separator, 1, 0, false).
 				AddItem(view.StopButton, 0, 1, false),
@@ -75,6 +95,11 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		)
 
 	view.queryTextArea.SetSelectedStyle(appCtx.Theme.GetFocusFormItemStyle())
+	view.queryTextArea.SetSyntaxHighlighting(lexSqlSpans)
+	view.queryTextArea.SetSuggestionFunc(view.suggest)
+	view.nameInput.SetLabel("Name ")
+	view.saveButton.SetSelectedFunc(view.SaveQuery)
+	view.SavedTable.SetQuerySelectedFunc(view.openSavedQuery)
 
 	view.CatalogView.SetPickedFunc(view.loadDatabases)
 	view.DatabaseView.SetPickedFunc(func(database string) {
@@ -82,24 +107,92 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 	})
 	view.TablesTable.SetResetFunc(view.RefreshSources)
 	view.TablesTable.SetTableSelectedFunc(view.addTable)
+	view.TablesTable.SetLoadedFunc(func(catalog string, database string, names []string) {
+		view.tables = names
+		view.columns.Reset(catalog, database, names)
+	})
+
+	view.showQuery(view.SavedTable.Last())
 
 	return view
 }
 
-// SetErrorMessageCallback sets what reports the sources failing to load
+// SetResultColumnsFunc gives the columns of the last results, to suggest as the
+// query is typed
+func (inst *QueryInputView) SetResultColumnsFunc(columns func() []string) {
+	inst.resultColumns = columns
+}
+
+// suggest is what to add to the query at the cursor
+func (inst *QueryInputView) suggest(textBeforeCursor string) string {
+	return completeSql(textBeforeCursor, sqlNames{
+		tables:    inst.tables,
+		databases: inst.DatabaseView.Names(),
+		columns:   append(inst.columns.InQuery(inst.queryTextArea.GetText()), inst.resultColumns()...),
+	})
+}
+
+// showQuery puts the query in, with where it runs. The data source comes
+// first, as picking it loads the databases the one of the query is picked from.
+func (inst *QueryInputView) showQuery(query settings.AthenaQuery) {
+	inst.queryTextArea.SetText(query.Query, false)
+	inst.CatalogView.Prefer(query.Catalog)
+	inst.DatabaseView.Prefer(query.Database)
+}
+
+func (inst *QueryInputView) openSavedQuery(query settings.AthenaQuery) {
+	inst.showQuery(query)
+	inst.nameInput.SetText(query.Name)
+	inst.serviceCtx.App.SetFocus(inst.queryTextArea)
+}
+
+// SaveQuery keeps the query that is entered, and where it runs, under the name
+// that is entered, replacing the one that has the name
+func (inst *QueryInputView) SaveQuery() {
+	var name = strings.TrimSpace(inst.nameInput.GetText())
+	var query = strings.TrimSpace(inst.queryTextArea.GetText())
+	if name == "" {
+		inst.SavedTable.ErrorMessageCallback("Enter a name to save the query as")
+		return
+	}
+	if query == "" {
+		inst.SavedTable.ErrorMessageCallback("The query is empty")
+		return
+	}
+
+	inst.SavedTable.Save(settings.AthenaQuery{
+		Name:     name,
+		Query:    query,
+		Catalog:  inst.CatalogView.Picked(),
+		Database: inst.DatabaseView.Picked(),
+	})
+}
+
+// RememberQuery keeps the query as the one run last, to be put back next time
+func (inst *QueryInputView) RememberQuery(query awsapi.AthenaQuery) {
+	inst.SavedTable.RememberLast(settings.AthenaQuery{
+		Query:    query.Query,
+		Catalog:  query.Catalog,
+		Database: query.Database,
+	})
+}
+
+// SetErrorMessageCallback sets what reports the sources failing to load, and
+// the queries failing to be kept
 func (inst *QueryInputView) SetErrorMessageCallback(callback func(text string, a ...any)) {
 	inst.CatalogView.ErrorMessageCallback = callback
 	inst.DatabaseView.ErrorMessageCallback = callback
 	inst.WorkGroupView.ErrorMessageCallback = callback
 	inst.TablesTable.ErrorMessageCallback = callback
+	inst.SavedTable.ErrorMessageCallback = callback
 }
 
 // NavigationRows are the views to move between in the order they are laid out
 func (inst *QueryInputView) NavigationRows() [][]core.View {
 	return [][]core.View{
-		{inst.queryTextArea, inst.TablesTable},
+		{inst.queryTextArea, inst.TablesTable, inst.SavedTable},
 		{inst.CatalogView, inst.DatabaseView, inst.WorkGroupView},
-		{inst.RunButton, inst.StopButton},
+		{inst.nameInput, inst.saveButton, inst.RunButton, inst.StopButton},
 	}
 }
 

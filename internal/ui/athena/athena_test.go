@@ -516,14 +516,19 @@ func TestQueryPage__TheFocusKeysReachEveryView(t *testing.T) {
 		name string
 	}{
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.TablesTable, "tables"},
+		{core.APP_KEY_BINDINGS.ViewFocusRight, form.SavedTable, "saved queries"},
+		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.TablesTable, "tables"},
 		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.queryTextArea, "query"},
 		{core.APP_KEY_BINDINGS.ViewFocusDown, form.CatalogView, "data source"},
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.DatabaseView, "database"},
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.WorkGroupView, "workgroup"},
-		{core.APP_KEY_BINDINGS.ViewFocusDown, form.StopButton, "stop"},
+		{core.APP_KEY_BINDINGS.ViewFocusDown, form.RunButton, "run"},
+		{core.APP_KEY_BINDINGS.ViewFocusRight, form.StopButton, "stop"},
 		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.RunButton, "run"},
+		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.saveButton, "save"},
+		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.nameInput, "name"},
 		{core.APP_KEY_BINDINGS.ViewFocusDown, view.ResultsTable, "results"},
-		{core.APP_KEY_BINDINGS.ViewFocusUp, form.RunButton, "run"},
+		{core.APP_KEY_BINDINGS.ViewFocusUp, form.nameInput, "name"},
 	}
 
 	for _, step := range steps {

@@ -526,6 +526,10 @@ func TestMissingArgumentsAreRejected(t *testing.T) {
 			var _, err = NewAthenaApi(fake.clients, logger).ListTables(context.Background(), "AwsDataCatalog", "")
 			return err
 		}, "database not set"},
+		{"Athena table", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).GetTable(context.Background(), "AwsDataCatalog", "sales", "")
+			return err
+		}, "table not set"},
 		{"Athena query", func() error {
 			var _, err = NewAthenaApi(fake.clients, logger).StartQuery(context.Background(), AthenaQuery{})
 			return err

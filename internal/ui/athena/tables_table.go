@@ -16,8 +16,10 @@ type TablesTable struct {
 	*core.SelectableTable[any]
 	// loadId is the load under way, which tells the tables of a database
 	// picked earlier from those of the one picked
-	loadId     int
-	resetFunc  func()
+	loadId    int
+	resetFunc func()
+	// loadedFunc is called with the names of the tables when they change
+	loadedFunc func(catalog string, database string, names []string)
 	serviceCtx *core.ServiceContext[awsapi.AthenaApi]
 }
 
@@ -27,6 +29,7 @@ func NewTablesTable(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *TablesTa
 			"Tables", core.TableRow{"Name"}, serviceCtx.AppContext,
 		).SetColumnExpansion(0, 1).SetFilterColumns(0),
 		resetFunc:  func() {},
+		loadedFunc: func(catalog string, database string, names []string) {},
 		serviceCtx: serviceCtx,
 	}
 
@@ -47,6 +50,12 @@ func NewTablesTable(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *TablesTa
 // SetResetFunc sets what loads the tables again
 func (inst *TablesTable) SetResetFunc(handler func()) {
 	inst.resetFunc = handler
+}
+
+// SetLoadedFunc sets what is called with the tables once they are loaded, and
+// without any when those of another database are about to be
+func (inst *TablesTable) SetLoadedFunc(handler func(catalog string, database string, names []string)) {
+	inst.loadedFunc = handler
 }
 
 // SetTableSelectedFunc sets what is called with the name of the table that is
@@ -76,6 +85,7 @@ func (inst *TablesTable) LoadTables(catalog string, database string) {
 	inst.ClearFilter()
 	inst.SetTitleExtra(database)
 	inst.showTables(nil)
+	inst.loadedFunc(catalog, database, nil)
 	if catalog == "" || database == "" {
 		return
 	}
@@ -99,5 +109,10 @@ func (inst *TablesTable) LoadTables(catalog string, database string) {
 			return
 		}
 		inst.showTables(tables)
+		var names []string
+		for _, table := range tables {
+			names = append(names, aws.ToString(table.Name))
+		}
+		inst.loadedFunc(catalog, database, names)
 	})
 }

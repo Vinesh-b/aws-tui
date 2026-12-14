@@ -2,6 +2,7 @@ package athena
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,11 @@ func (inst *QueryResultsTable) SetSelectionChangedFunc(
 		handler(row, column)
 	})
 	return inst
+}
+
+// Columns are the names of the columns of the results
+func (inst *QueryResultsTable) Columns() []string {
+	return slices.Clone(inst.columns)
 }
 
 // recordKeys are the names of the columns, numbered where a name is repeated,

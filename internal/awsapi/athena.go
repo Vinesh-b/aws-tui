@@ -35,6 +35,8 @@ type AthenaApi interface {
 	// ListTables returns the tables and views of the database, by name. They
 	// only have their name and type, as a database can have many of them.
 	ListTables(ctx context.Context, catalog string, database string) ([]types.TableMetadata, error)
+	// GetTable returns the table with its columns
+	GetTable(ctx context.Context, catalog string, database string, table string) (types.TableMetadata, error)
 	// ListWorkGroups returns the workgroups that can run queries, by name
 	ListWorkGroups(ctx context.Context) ([]types.WorkGroupSummary, error)
 	// StartQuery starts the query and returns its ID
@@ -118,6 +120,33 @@ func (inst *athenaApi) ListTables(
 	})
 	sortByKey(tables, func(table types.TableMetadata) *string { return table.Name })
 	return tables, inst.logErr(err)
+}
+
+func (inst *athenaApi) GetTable(
+	ctx context.Context, catalog string, database string, table string,
+) (types.TableMetadata, error) {
+	if err := requireArg("data source", catalog); err != nil {
+		return types.TableMetadata{}, err
+	}
+	if err := requireArg("database", database); err != nil {
+		return types.TableMetadata{}, err
+	}
+	if err := requireArg("table", table); err != nil {
+		return types.TableMetadata{}, err
+	}
+
+	var output, err = inst.clients.athena.GetTableMetadata(ctx, &athena.GetTableMetadataInput{
+		CatalogName:  aws.String(catalog),
+		DatabaseName: aws.String(database),
+		TableName:    aws.String(table),
+	})
+	if err != nil {
+		return types.TableMetadata{}, inst.logErr(err)
+	}
+	if output.TableMetadata == nil {
+		return types.TableMetadata{}, nil
+	}
+	return *output.TableMetadata, nil
 }
 
 func (inst *athenaApi) ListWorkGroups(ctx context.Context) ([]types.WorkGroupSummary, error) {
