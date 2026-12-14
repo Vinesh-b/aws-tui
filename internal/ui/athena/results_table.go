@@ -164,6 +164,17 @@ func stateLabel(state types.QueryExecutionState) string {
 	return text[:1] + strings.ToLower(text[1:])
 }
 
+// outputOverridden is whether the results were written somewhere else than the
+// query asked for, which is where a workgroup that enforces its settings has
+// them written, without an error
+func outputOverridden(query awsapi.AthenaQuery, execution types.QueryExecution) bool {
+	if query.OutputBucket == "" || execution.ResultConfiguration == nil {
+		return false
+	}
+	var location = aws.ToString(execution.ResultConfiguration.OutputLocation)
+	return location != "" && !strings.HasPrefix(location, query.OutputLocation())
+}
+
 // ExecuteQuery runs the query in the background and shows its first results
 // once it is done. It is false if another query is still running, which is not
 // stopped for this one, as it could be in the middle of changing a table.
@@ -265,6 +276,9 @@ func (inst *QueryResultsTable) runQuery(run *queryRun, query awsapi.AthenaQuery)
 	var status = statusText(stateLabel(state), time.Since(run.started), execution.Statistics)
 	switch state {
 	case types.QueryExecutionStateSucceeded:
+		if outputOverridden(query, execution) {
+			status += " · output bucket set by the workgroup"
+		}
 	case types.QueryExecutionStateCancelled:
 		inst.finish(run, status, nil)
 		return

@@ -24,8 +24,9 @@ func TestAthenaQueriesPath__IsNextToTheSettingsFileAndNotThatOfInsights(t *testi
 func TestSaveAthenaQueries__ThenLoadGivesTheSameQueries(t *testing.T) {
 	var path = filepath.Join(t.TempDir(), "a", "athena-queries.json")
 	var queries = AthenaQueries{
-		Last:  AthenaQuery{Query: "SELECT 1", Catalog: "AwsDataCatalog", Database: "sales"},
-		Saved: []AthenaQuery{{Name: "orders", Query: "SELECT *\nFROM orders", Catalog: "AwsDataCatalog", Database: "sales"}},
+		Last:         AthenaQuery{Query: "SELECT 1", Catalog: "AwsDataCatalog", Database: "sales"},
+		OutputBucket: "results",
+		Saved:        []AthenaQuery{{Name: "orders", Query: "SELECT *\nFROM orders", Catalog: "AwsDataCatalog", Database: "sales"}},
 	}
 
 	if err := SaveAthenaQueries(path, queries); err != nil {

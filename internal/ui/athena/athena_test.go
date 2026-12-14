@@ -38,6 +38,7 @@ func sourceOptions(options ...athenafake.Option) []athenafake.Option {
 	return append([]athenafake.Option{
 		athenafake.WithCatalogs("AwsDataCatalog", "redshift"),
 		athenafake.WithWorkGroups("analysts", "primary"),
+		athenafake.WithOutputBuckets("archive", "results"),
 		athenafake.WithDatabases("AwsDataCatalog", "billing", "default", "sales"),
 		athenafake.WithDatabases("redshift", "warehouse"),
 		athenafake.WithTables("AwsDataCatalog", "default", "events"),
@@ -60,6 +61,17 @@ func showQueryPage(t *testing.T, api *athenafake.Api) (*QueryPageView, tcell.Sim
 	return view, screen
 }
 
+// isLoading is whether there is something a query waits for
+func isLoading(view *QueryPageView) bool {
+	var form = view.QueryView
+	return slices.ContainsFunc(
+		[]*PickerView{form.CatalogView, form.DatabaseView, form.WorkGroupView, form.OutputView},
+		(*PickerView).IsLoading,
+	)
+}
+
+// awaitTables waits for the tables, and for the rest to be loaded as well, so
+// that a query can be run
 func awaitTables(t *testing.T, view *QueryPageView, names ...string) {
 	t.Helper()
 	var want = []core.TableRow{{"Name"}}
@@ -68,7 +80,7 @@ func awaitTables(t *testing.T, view *QueryPageView, names ...string) {
 	}
 	uitest.Eventually(t, view.serviceCtx.App, func() bool {
 		var table = view.QueryView.TablesTable
-		if table.GetTable().GetRowCount() != len(want) {
+		if isLoading(view) || table.GetTable().GetRowCount() != len(want) {
 			return false
 		}
 		for row := range want {
@@ -132,6 +144,7 @@ func TestQueryPage__SourcesAreLoadedOnceWhenThePageIsShown(t *testing.T) {
 	uitest.AwaitScreenText(t, appCtx.App, screen, "Data source AwsDataCatalog")
 	uitest.AwaitScreenText(t, appCtx.App, screen, "Database default")
 	uitest.AwaitScreenText(t, appCtx.App, screen, "Workgroup primary")
+	uitest.AwaitScreenText(t, appCtx.App, screen, "Output bucket Workgroup default")
 	uitest.AwaitScreenText(t, appCtx.App, screen, "events")
 	if loads := api.CatalogLoads(); loads != 1 {
 		t.Errorf("the data sources were loaded %d times, want once", loads)
@@ -308,7 +321,7 @@ func TestQueryPage__TheRecordIsTheWholeRowWhicheverColumnIsSelected(t *testing.T
 	})))
 	var app = view.serviceCtx.App
 	uitest.Eventually(t, app, func() bool {
-		return !view.QueryView.CatalogView.IsLoading() && !view.QueryView.WorkGroupView.IsLoading()
+		return !isLoading(view)
 	})
 	runQuery(t, view, "SELECT 1")
 	uitest.Eventually(t, app, func() bool { return view.ResultsTable.GetCellText(2, 0) == "2" })
@@ -335,7 +348,7 @@ func TestQueryPage__MovingPastTheLastRowLoadsTheNextPage(t *testing.T) {
 	var view, _ = showQueryPage(t, api)
 	var app = view.serviceCtx.App
 	uitest.Eventually(t, app, func() bool {
-		return !view.QueryView.CatalogView.IsLoading() && !view.QueryView.WorkGroupView.IsLoading()
+		return !isLoading(view)
 	})
 	runQuery(t, view, "SELECT id FROM t")
 	uitest.AwaitRows(t, app, view.ResultsTable, []core.TableRow{{"id"}, {"1"}, {"2"}})
@@ -497,7 +510,7 @@ func TestQueryPage__QueriesThatCannotBeRunAreReported(t *testing.T) {
 
 	// The databases are held back, so the query would run without one
 	runQuery(t, view, "SELECT 1")
-	if got := uitest.AwaitError(t, received); got != "The data sources, databases and workgroups are still loading" {
+	if got := uitest.AwaitError(t, received); got != "The data sources, databases, workgroups and buckets are still loading" {
 		t.Errorf("message = %q", got)
 	}
 	if got := api.Queries(); len(got) != 0 {
@@ -521,8 +534,11 @@ func TestQueryPage__TheFocusKeysReachEveryView(t *testing.T) {
 		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.queryTextArea, "query"},
 		{core.APP_KEY_BINDINGS.ViewFocusDown, form.CatalogView, "data source"},
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.DatabaseView, "database"},
-		{core.APP_KEY_BINDINGS.ViewFocusRight, form.WorkGroupView, "workgroup"},
-		{core.APP_KEY_BINDINGS.ViewFocusDown, form.RunButton, "run"},
+		{core.APP_KEY_BINDINGS.ViewFocusDown, form.OutputView, "output"},
+		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.WorkGroupView, "workgroup"},
+		{core.APP_KEY_BINDINGS.ViewFocusDown, form.nameInput, "name"},
+		{core.APP_KEY_BINDINGS.ViewFocusRight, form.saveButton, "save"},
+		{core.APP_KEY_BINDINGS.ViewFocusRight, form.RunButton, "run"},
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.StopButton, "stop"},
 		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.RunButton, "run"},
 		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.saveButton, "save"},

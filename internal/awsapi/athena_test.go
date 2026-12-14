@@ -114,13 +114,40 @@ func TestAthenaListWorkGroupsLeavesOutThoseThatAreDisabled(t *testing.T) {
 	}
 }
 
+// Athena only writes results to a bucket in the region it runs in
+func TestAthenaListOutputBucketsAsksForThoseOfTheRegionSortedByName(t *testing.T) {
+	var regions = make(chan string, 2)
+	var fake = useFakeAws(t, func(call int, req *http.Request, body string) *http.Response {
+		regions <- req.URL.Query().Get("bucket-region")
+		if call == 1 {
+			return response(200, "application/xml", `<ListAllMyBucketsResult><Buckets><Bucket><Name>results</Name></Bucket></Buckets>`+
+				`<ContinuationToken>t1</ContinuationToken></ListAllMyBucketsResult>`)
+		}
+		return response(200, "application/xml", `<ListAllMyBucketsResult><Buckets><Bucket><Name>archive</Name></Bucket></Buckets></ListAllMyBucketsResult>`)
+	})
+
+	var buckets, err = NewAthenaApi(fake.clients, testLogger()).ListOutputBuckets(context.Background())
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(buckets) != 2 || aws.ToString(buckets[0].Name) != "archive" || aws.ToString(buckets[1].Name) != "results" {
+		t.Errorf("buckets = %v, want [archive results]", buckets)
+	}
+	for range 2 {
+		if region := <-regions; region != "us-east-1" {
+			t.Errorf("region asked for = %q, want that of the clients", region)
+		}
+	}
+}
+
 func TestAthenaStartQueryRunsItWhereItIsAskedTo(t *testing.T) {
 	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
 		return athenaResponse(`{"QueryExecutionId":"q-1"}`)
 	})
 
 	var id, err = NewAthenaApi(fake.clients, testLogger()).StartQuery(context.Background(), AthenaQuery{
-		Query: "SELECT 1", Catalog: "AwsDataCatalog", Database: "sales", WorkGroup: "analysts",
+		Query: "SELECT 1", Catalog: "AwsDataCatalog", Database: "sales", WorkGroup: "analysts", OutputBucket: "results",
 	})
 
 	if err != nil || id != "q-1" {
@@ -128,6 +155,7 @@ func TestAthenaStartQueryRunsItWhereItIsAskedTo(t *testing.T) {
 	}
 	for _, want := range []string{
 		`"QueryString":"SELECT 1"`, `"Catalog":"AwsDataCatalog"`, `"Database":"sales"`, `"WorkGroup":"analysts"`,
+		`"OutputLocation":"s3://results/"`,
 	} {
 		if body := fake.requestBody(0); !strings.Contains(body, want) {
 			t.Errorf("request = %s, want %s in it", body, want)
@@ -145,7 +173,7 @@ func TestAthenaStartQueryLeavesOutWhatIsNotPicked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, unwanted := range []string{"QueryExecutionContext", "WorkGroup"} {
+	for _, unwanted := range []string{"QueryExecutionContext", "WorkGroup", "ResultConfiguration"} {
 		if body := fake.requestBody(0); strings.Contains(body, unwanted) {
 			t.Errorf("request = %s, want no %s in it", body, unwanted)
 		}

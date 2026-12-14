@@ -15,6 +15,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena/types"
+	s3Types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 type databaseRef struct{ catalog, database string }
@@ -27,6 +28,7 @@ type Api struct {
 	mtx        sync.Mutex
 	catalogs   []string
 	workGroups []string
+	buckets    []string
 	// databases are by data source, and tables by database
 	databases map[string][]string
 	tables    map[databaseRef][]string
@@ -40,6 +42,7 @@ type Api struct {
 	pages map[string]awsapi.AthenaResultsPage
 
 	sourcesErr error
+	bucketsErr error
 	startErr   error
 	stopErr    error
 	resultsErr error
@@ -60,6 +63,11 @@ func WithCatalogs(names ...string) Option {
 
 func WithWorkGroups(names ...string) Option {
 	return func(f *Api) { f.workGroups = slices.Clone(names) }
+}
+
+// WithOutputBuckets gives the buckets results can be written to
+func WithOutputBuckets(names ...string) Option {
+	return func(f *Api) { f.buckets = slices.Clone(names) }
 }
 
 // WithDatabases gives the databases of the data source
@@ -99,6 +107,10 @@ func WithResults(token string, page awsapi.AthenaResultsPage) Option {
 
 // WithSourcesErr makes everything that lists fail
 func WithSourcesErr(err error) Option { return func(f *Api) { f.sourcesErr = err } }
+
+// WithOutputBucketsErr makes only listing the buckets fail
+func WithOutputBucketsErr(err error) Option { return func(f *Api) { f.bucketsErr = err } }
+
 func WithStartErr(err error) Option   { return func(f *Api) { f.startErr = err } }
 func WithStopErr(err error) Option    { return func(f *Api) { f.stopErr = err } }
 func WithResultsErr(err error) Option { return func(f *Api) { f.resultsErr = err } }
@@ -195,6 +207,19 @@ func (f *Api) ListWorkGroups(ctx context.Context) ([]types.WorkGroupSummary, err
 		workGroups = append(workGroups, types.WorkGroupSummary{Name: aws.String(name)})
 	}
 	return workGroups, f.sourcesErr
+}
+
+func (f *Api) ListOutputBuckets(ctx context.Context) ([]s3Types.Bucket, error) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	if f.bucketsErr != nil {
+		return nil, f.bucketsErr
+	}
+	var buckets []s3Types.Bucket
+	for _, name := range f.buckets {
+		buckets = append(buckets, s3Types.Bucket{Name: aws.String(name)})
+	}
+	return buckets, f.sourcesErr
 }
 
 func (f *Api) ListDatabases(ctx context.Context, catalog string) ([]types.Database, error) {

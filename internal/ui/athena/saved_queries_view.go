@@ -114,11 +114,19 @@ func (inst *SavedQueriesTable) Last() settings.AthenaQuery {
 	return inst.queries.Last
 }
 
-// RememberLast keeps the query as the one run last, to be put back next time
-func (inst *SavedQueriesTable) RememberLast(query settings.AthenaQuery) {
-	if inst.queries.Last == query {
+// LastOutputBucket is the bucket the query that was run last wrote its results
+// to, which is empty for the location of its workgroup
+func (inst *SavedQueriesTable) LastOutputBucket() string {
+	return inst.queries.OutputBucket
+}
+
+// RememberLast keeps the query as the one run last, and the bucket its results
+// are written to, to be put back next time
+func (inst *SavedQueriesTable) RememberLast(query settings.AthenaQuery, outputBucket string) {
+	if inst.queries.Last == query && inst.queries.OutputBucket == outputBucket {
 		return
 	}
 	inst.queries.Last = query
+	inst.queries.OutputBucket = outputBucket
 	inst.persist()
 }

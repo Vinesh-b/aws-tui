@@ -3,6 +3,7 @@ package athena
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"aws-tui/internal/awsapi"
@@ -20,14 +21,20 @@ const (
 	defaultWorkGroup = "primary"
 )
 
+// workGroupOutput is the option of the output that leaves the location of the
+// results to the workgroup. It can't be the name of a bucket, which has no
+// spaces.
+const workGroupOutput = "Workgroup default"
+
 // QueryInputView is the form of a query: its SQL beside the tables it can
 // read and the saved queries, and the data source, database and workgroup it
-// runs in
+// runs in and the bucket its results are written to
 type QueryInputView struct {
 	*tview.Flex
 	CatalogView   *PickerView
 	DatabaseView  *PickerView
 	WorkGroupView *PickerView
+	OutputView    *PickerView
 	TablesTable   *TablesTable
 	SavedTable    *SavedQueriesTable
 	RunButton     *core.Button
@@ -51,6 +58,7 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		CatalogView:   NewPickerView("Data source ", defaultCatalog, appCtx),
 		DatabaseView:  NewPickerView("Database ", defaultDatabase, appCtx),
 		WorkGroupView: NewPickerView("Workgroup ", defaultWorkGroup, appCtx),
+		OutputView:    NewPickerView("Output bucket ", workGroupOutput, appCtx),
 		TablesTable:   NewTablesTable(serviceCtx),
 		SavedTable:    NewSavedQueriesTable(appCtx),
 		RunButton:     core.NewButton("Run", appCtx.Theme),
@@ -77,9 +85,14 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 			tview.NewFlex().SetDirection(tview.FlexColumn).
 				AddItem(view.CatalogView, 0, 1, false).
 				AddItem(separator, 1, 0, false).
-				AddItem(view.DatabaseView, 0, 1, false).
+				AddItem(view.DatabaseView, 0, 1, false),
+			1, 0, false,
+		).
+		AddItem(
+			tview.NewFlex().SetDirection(tview.FlexColumn).
+				AddItem(view.WorkGroupView, 0, 1, false).
 				AddItem(separator, 1, 0, false).
-				AddItem(view.WorkGroupView, 0, 1, false),
+				AddItem(view.OutputView, 0, 1, false),
 			1, 0, false,
 		).
 		AddItem(
@@ -113,6 +126,7 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 	})
 
 	view.showQuery(view.SavedTable.Last())
+	view.OutputView.Prefer(view.SavedTable.LastOutputBucket())
 
 	return view
 }
@@ -174,7 +188,7 @@ func (inst *QueryInputView) RememberQuery(query awsapi.AthenaQuery) {
 		Query:    query.Query,
 		Catalog:  query.Catalog,
 		Database: query.Database,
-	})
+	}, query.OutputBucket)
 }
 
 // SetErrorMessageCallback sets what reports the sources failing to load, and
@@ -183,6 +197,7 @@ func (inst *QueryInputView) SetErrorMessageCallback(callback func(text string, a
 	inst.CatalogView.ErrorMessageCallback = callback
 	inst.DatabaseView.ErrorMessageCallback = callback
 	inst.WorkGroupView.ErrorMessageCallback = callback
+	inst.OutputView.ErrorMessageCallback = callback
 	inst.TablesTable.ErrorMessageCallback = callback
 	inst.SavedTable.ErrorMessageCallback = callback
 }
@@ -191,13 +206,14 @@ func (inst *QueryInputView) SetErrorMessageCallback(callback func(text string, a
 func (inst *QueryInputView) NavigationRows() [][]core.View {
 	return [][]core.View{
 		{inst.queryTextArea, inst.TablesTable, inst.SavedTable},
-		{inst.CatalogView, inst.DatabaseView, inst.WorkGroupView},
+		{inst.CatalogView, inst.DatabaseView},
+		{inst.WorkGroupView, inst.OutputView},
 		{inst.nameInput, inst.saveButton, inst.RunButton, inst.StopButton},
 	}
 }
 
-// RefreshSources loads the data sources and workgroups, and then the databases
-// and tables of those that are picked
+// RefreshSources loads the data sources, workgroups and buckets, and then the
+// databases and tables of those that are picked
 func (inst *QueryInputView) RefreshSources() {
 	var api = inst.serviceCtx.Api
 
@@ -217,6 +233,28 @@ func (inst *QueryInputView) RefreshSources() {
 		}
 		return names, err
 	})
+	inst.OutputView.Load(func(ctx context.Context) ([]string, error) {
+		// The location of the workgroup can be used if the buckets can't be
+		// listed
+		var names = []string{workGroupOutput}
+		var buckets, err = api.ListOutputBuckets(ctx)
+		for _, bucket := range buckets {
+			names = append(names, aws.ToString(bucket.Name))
+		}
+		if err != nil {
+			return names, fmt.Errorf("Can't list the buckets for the output: %w", err)
+		}
+		return names, nil
+	})
+}
+
+// outputBucket is the bucket picked, which is empty for the location of the
+// workgroup
+func (inst *QueryInputView) outputBucket() string {
+	if bucket := inst.OutputView.Picked(); bucket != workGroupOutput {
+		return bucket
+	}
+	return ""
 }
 
 func (inst *QueryInputView) loadDatabases(catalog string) {
@@ -258,14 +296,16 @@ func (inst *QueryInputView) GenerateQuery() (awsapi.AthenaQuery, error) {
 		return awsapi.AthenaQuery{}, errors.New("The query is empty")
 	}
 	// It would run in other ones than those that are about to be picked
-	if inst.CatalogView.IsLoading() || inst.DatabaseView.IsLoading() || inst.WorkGroupView.IsLoading() {
-		return awsapi.AthenaQuery{}, errors.New("The data sources, databases and workgroups are still loading")
+	if inst.CatalogView.IsLoading() || inst.DatabaseView.IsLoading() ||
+		inst.WorkGroupView.IsLoading() || inst.OutputView.IsLoading() {
+		return awsapi.AthenaQuery{}, errors.New("The data sources, databases, workgroups and buckets are still loading")
 	}
 
 	return awsapi.AthenaQuery{
-		Query:     text,
-		Catalog:   inst.CatalogView.Picked(),
-		Database:  inst.DatabaseView.Picked(),
-		WorkGroup: inst.WorkGroupView.Picked(),
+		Query:        text,
+		Catalog:      inst.CatalogView.Picked(),
+		Database:     inst.DatabaseView.Picked(),
+		WorkGroup:    inst.WorkGroupView.Picked(),
+		OutputBucket: inst.outputBucket(),
 	}, nil
 }

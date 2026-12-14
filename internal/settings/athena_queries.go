@@ -17,8 +17,11 @@ type AthenaQuery struct {
 // their own, as each page writes all that is in its file.
 type AthenaQueries struct {
 	// Last is the query that was run last, which is put back in the query form
-	Last  AthenaQuery   `json:"last,omitzero"`
-	Saved []AthenaQuery `json:"saved,omitempty"`
+	Last AthenaQuery `json:"last,omitzero"`
+	// OutputBucket is the S3 bucket the query run last wrote its results to,
+	// which is empty for the location of its workgroup
+	OutputBucket string        `json:"outputBucket,omitempty"`
+	Saved        []AthenaQuery `json:"saved,omitempty"`
 }
 
 // AthenaQueriesPath is where the Athena queries are kept, next to the settings

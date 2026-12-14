@@ -7,6 +7,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
 	"github.com/aws/aws-sdk-go-v2/service/athena/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3Types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 // AthenaQuery is a query with where it runs. What is empty is left to the
@@ -16,6 +18,19 @@ type AthenaQuery struct {
 	Catalog   string
 	Database  string
 	WorkGroup string
+	// OutputBucket is the S3 bucket the results are written to, which is empty
+	// for the location of the workgroup. A workgroup can enforce its own
+	// location, in which case this is not used.
+	OutputBucket string
+}
+
+// OutputLocation is where in S3 the results are asked to be written, which is
+// empty for the location of the workgroup
+func (q AthenaQuery) OutputLocation() string {
+	if q.OutputBucket == "" {
+		return ""
+	}
+	return "s3://" + q.OutputBucket + "/"
 }
 
 // AthenaResultsPage is a page of the results of a query. A value that is nil
@@ -39,6 +54,9 @@ type AthenaApi interface {
 	GetTable(ctx context.Context, catalog string, database string, table string) (types.TableMetadata, error)
 	// ListWorkGroups returns the workgroups that can run queries, by name
 	ListWorkGroups(ctx context.Context) ([]types.WorkGroupSummary, error)
+	// ListOutputBuckets returns the S3 buckets results can be written to, by
+	// name, which are those in the region the queries run in
+	ListOutputBuckets(ctx context.Context) ([]s3Types.Bucket, error)
 	// StartQuery starts the query and returns its ID
 	StartQuery(ctx context.Context, query AthenaQuery) (string, error)
 	// StopQuery asks for the query to be stopped, which takes a moment
@@ -168,6 +186,21 @@ func (inst *athenaApi) ListWorkGroups(ctx context.Context) ([]types.WorkGroupSum
 	return workGroups, inst.logErr(err)
 }
 
+func (inst *athenaApi) ListOutputBuckets(ctx context.Context) ([]s3Types.Bucket, error) {
+	var paginator = s3.NewListBucketsPaginator(inst.clients.s3, &s3.ListBucketsInput{
+		BucketRegion: optionalString(inst.clients.Config.Region),
+	})
+	var buckets, err = collectPaginator(paginator.HasMorePages, func() ([]s3Types.Bucket, error) {
+		var output, err = paginator.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return output.Buckets, nil
+	})
+	sortByKey(buckets, func(bucket s3Types.Bucket) *string { return bucket.Name })
+	return buckets, inst.logErr(err)
+}
+
 func (inst *athenaApi) StartQuery(ctx context.Context, query AthenaQuery) (string, error) {
 	if err := requireArg("query", query.Query); err != nil {
 		return "", err
@@ -182,6 +215,10 @@ func (inst *athenaApi) StartQuery(ctx context.Context, query AthenaQuery) (strin
 			Catalog:  optionalString(query.Catalog),
 			Database: optionalString(query.Database),
 		}
+	}
+
+	if location := query.OutputLocation(); location != "" {
+		input.ResultConfiguration = &types.ResultConfiguration{OutputLocation: aws.String(location)}
 	}
 
 	var output, err = inst.clients.athena.StartQueryExecution(ctx, input)
