@@ -74,22 +74,18 @@ func isLoading(view *QueryPageView) bool {
 // that a query can be run
 func awaitTables(t *testing.T, view *QueryPageView, names ...string) {
 	t.Helper()
-	var want = []core.TableRow{{"Name"}}
-	for _, name := range names {
-		want = append(want, core.TableRow{name})
-	}
 	uitest.Eventually(t, view.serviceCtx.App, func() bool {
-		var table = view.QueryView.TablesTable
-		if isLoading(view) || table.GetTable().GetRowCount() != len(want) {
-			return false
-		}
-		for row := range want {
-			if table.GetCellText(row, 0) != want[row][0] {
-				return false
-			}
-		}
-		return true
+		return !isLoading(view) && slices.Equal(tableNames(view.QueryView.TablesView), names)
 	}, "the tables are", strings.Join(names, ", "))
+}
+
+// tableNames are the names of the tables that are shown
+func tableNames(view *TablesTreeView) []string {
+	var names []string
+	for _, node := range view.tree.GetRoot().GetChildren() {
+		names = append(names, node.GetReference().(*tableNodeRef).name)
+	}
+	return names
 }
 
 func pick(t *testing.T, view *QueryPageView, picker *PickerView, name string) {
@@ -224,7 +220,7 @@ func TestQueryPage__LoadingAgainKeepsWhatIsPicked(t *testing.T) {
 	awaitTables(t, view, "customers", "orders")
 	api.SetDatabases("AwsDataCatalog", "default", "new", "sales")
 
-	uitest.OnUI(t, app, func() { app.SetFocus(view.QueryView.TablesTable) })
+	uitest.OnUI(t, app, func() { app.SetFocus(view.QueryView.TablesView) })
 	uitest.PressRune(t, app, core.APP_KEY_BINDINGS.Reset)
 
 	uitest.Eventually(t, app, func() bool { return slices.Contains(view.QueryView.DatabaseView.Names(), "new") })
@@ -260,8 +256,9 @@ func TestQueryPage__OpeningATableAddsItToTheQuery(t *testing.T) {
 
 			uitest.OnUI(t, app, func() {
 				view.QueryView.queryTextArea.SetText(tt.query, true)
-				uitest.PressEnter(view.QueryView.TablesTable)
+				app.SetFocus(view.QueryView.TablesView)
 			})
+			uitest.PressKey(t, app, tcell.KeyEnter)
 
 			uitest.OnUI(t, app, func() {
 				if got := view.QueryView.queryTextArea.GetText(); got != tt.want {
@@ -528,9 +525,9 @@ func TestQueryPage__TheFocusKeysReachEveryView(t *testing.T) {
 		want interface{ HasFocus() bool }
 		name string
 	}{
-		{core.APP_KEY_BINDINGS.ViewFocusRight, form.TablesTable, "tables"},
+		{core.APP_KEY_BINDINGS.ViewFocusRight, form.TablesView, "tables"},
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.SavedTable, "saved queries"},
-		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.TablesTable, "tables"},
+		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.TablesView, "tables"},
 		{core.APP_KEY_BINDINGS.ViewFocusLeft, form.queryTextArea, "query"},
 		{core.APP_KEY_BINDINGS.ViewFocusDown, form.CatalogView, "data source"},
 		{core.APP_KEY_BINDINGS.ViewFocusRight, form.DatabaseView, "database"},

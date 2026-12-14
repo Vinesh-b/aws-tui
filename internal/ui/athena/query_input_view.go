@@ -35,7 +35,7 @@ type QueryInputView struct {
 	DatabaseView  *PickerView
 	WorkGroupView *PickerView
 	OutputView    *PickerView
-	TablesTable   *TablesTable
+	TablesView    *TablesTreeView
 	SavedTable    *SavedQueriesTable
 	RunButton     *core.Button
 	StopButton    *core.Button
@@ -53,20 +53,21 @@ type QueryInputView struct {
 
 func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *QueryInputView {
 	var appCtx = serviceCtx.AppContext
+	var columns = newTableColumns(serviceCtx)
 	var view = &QueryInputView{
 		Flex:          tview.NewFlex().SetDirection(tview.FlexRow),
 		CatalogView:   NewPickerView("Data source ", defaultCatalog, appCtx),
 		DatabaseView:  NewPickerView("Database ", defaultDatabase, appCtx),
 		WorkGroupView: NewPickerView("Workgroup ", defaultWorkGroup, appCtx),
 		OutputView:    NewPickerView("Output bucket ", workGroupOutput, appCtx),
-		TablesTable:   NewTablesTable(serviceCtx),
+		TablesView:    NewTablesTreeView(columns, serviceCtx),
 		SavedTable:    NewSavedQueriesTable(appCtx),
 		RunButton:     core.NewButton("Run", appCtx.Theme),
 		StopButton:    core.NewButton("Stop", appCtx.Theme),
 		queryTextArea: core.NewTextArea("Query", appCtx),
 		nameInput:     core.NewInputField(appCtx.Theme),
 		saveButton:    core.NewButton("Save", appCtx.Theme),
-		columns:       newTableColumns(serviceCtx),
+		columns:       columns,
 		resultColumns: func() []string { return nil },
 		serviceCtx:    serviceCtx,
 	}
@@ -77,7 +78,7 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		AddItem(
 			tview.NewFlex().SetDirection(tview.FlexColumn).
 				AddItem(view.queryTextArea, 0, 2, true).
-				AddItem(view.TablesTable, 0, 1, false).
+				AddItem(view.TablesView, 0, 1, false).
 				AddItem(view.SavedTable, 0, 1, false),
 			0, 1, true,
 		).
@@ -116,11 +117,11 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 
 	view.CatalogView.SetPickedFunc(view.loadDatabases)
 	view.DatabaseView.SetPickedFunc(func(database string) {
-		view.TablesTable.LoadTables(view.CatalogView.Picked(), database)
+		view.TablesView.LoadTables(view.CatalogView.Picked(), database)
 	})
-	view.TablesTable.SetResetFunc(view.RefreshSources)
-	view.TablesTable.SetTableSelectedFunc(view.addTable)
-	view.TablesTable.SetLoadedFunc(func(catalog string, database string, names []string) {
+	view.TablesView.SetResetFunc(view.RefreshSources)
+	view.TablesView.SetTableSelectedFunc(view.addTable)
+	view.TablesView.SetLoadedFunc(func(catalog string, database string, names []string) {
 		view.tables = names
 		view.columns.Reset(catalog, database, names)
 	})
@@ -198,14 +199,14 @@ func (inst *QueryInputView) SetErrorMessageCallback(callback func(text string, a
 	inst.DatabaseView.ErrorMessageCallback = callback
 	inst.WorkGroupView.ErrorMessageCallback = callback
 	inst.OutputView.ErrorMessageCallback = callback
-	inst.TablesTable.ErrorMessageCallback = callback
+	inst.TablesView.ErrorMessageCallback = callback
 	inst.SavedTable.ErrorMessageCallback = callback
 }
 
 // NavigationRows are the views to move between in the order they are laid out
 func (inst *QueryInputView) NavigationRows() [][]core.View {
 	return [][]core.View{
-		{inst.queryTextArea, inst.TablesTable, inst.SavedTable},
+		{inst.queryTextArea, inst.TablesView, inst.SavedTable},
 		{inst.CatalogView, inst.DatabaseView},
 		{inst.WorkGroupView, inst.OutputView},
 		{inst.nameInput, inst.saveButton, inst.RunButton, inst.StopButton},

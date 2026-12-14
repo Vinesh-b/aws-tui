@@ -33,6 +33,7 @@ type Api struct {
 	databases map[string][]string
 	tables    map[databaseRef][]string
 	columns   map[tableRef][]string
+	metadata  map[tableRef]types.TableMetadata
 	// databasesGates hold ListDatabases back, by data source
 	databasesGates map[string]<-chan struct{}
 	// executions are given one for each time the state is asked for, and the
@@ -43,6 +44,7 @@ type Api struct {
 
 	sourcesErr error
 	bucketsErr error
+	tableErr   error
 	startErr   error
 	stopErr    error
 	resultsErr error
@@ -92,6 +94,27 @@ func WithColumns(catalog string, database string, table string, names ...string)
 	return func(f *Api) { f.columns[tableRef{catalog, database, table}] = slices.Clone(names) }
 }
 
+// WithTable gives the table with the types of its columns, in place of
+// WithColumns
+func WithTable(catalog string, database string, table types.TableMetadata) Option {
+	return func(f *Api) {
+		f.metadata[tableRef{catalog, database, aws.ToString(table.Name)}] = cloneTable(table)
+	}
+}
+
+func cloneTable(table types.TableMetadata) types.TableMetadata {
+	table.Columns = slices.Clone(table.Columns)
+	table.PartitionKeys = slices.Clone(table.PartitionKeys)
+	return table
+}
+
+// SetTableErr makes only GetTable fail, or not with nil
+func (f *Api) SetTableErr(err error) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.tableErr = err
+}
+
 // WithExecutions sets what GetQueryExecution gives: the first the first time it
 // is asked, and so on, then the last of them every time after that. With none
 // the query has succeeded. A query that was stopped is cancelled.
@@ -120,6 +143,7 @@ func New(options ...Option) *Api {
 		databases:      map[string][]string{},
 		tables:         map[databaseRef][]string{},
 		columns:        map[tableRef][]string{},
+		metadata:       map[tableRef]types.TableMetadata{},
 		databasesGates: map[string]<-chan struct{}{},
 		pages:          map[string]awsapi.AthenaResultsPage{},
 	}
@@ -259,6 +283,12 @@ func (f *Api) GetTable(
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	f.tablesAsked = append(f.tablesAsked, table)
+	if f.tableErr != nil {
+		return types.TableMetadata{}, f.tableErr
+	}
+	if metadata, ok := f.metadata[tableRef{catalog, database, table}]; ok {
+		return cloneTable(metadata), f.sourcesErr
+	}
 	var metadata = types.TableMetadata{Name: aws.String(table)}
 	var names = f.columns[tableRef{catalog, database, table}]
 	for idx, name := range names {

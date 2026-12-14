@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"aws-tui/internal/awsapi"
+	"aws-tui/internal/safetest"
 	"aws-tui/internal/ui/athena/athenafake"
 	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/uitest"
@@ -148,14 +149,19 @@ func TestTableColumns__ThoseOfADatabasePickedEarlierAreLeftOut(t *testing.T) {
 	var app = serviceCtx.App
 	uitest.RunApp(t, app)
 	var columns = newTableColumns(serviceCtx)
+	var shown safetest.Recorder[[]string]
 
 	uitest.OnUI(t, app, func() {
 		columns.Reset("c", "old", []string{"t"})
 		columns.InQuery("SELECT * FROM t")
+		columns.Load("t", func(schema *tableSchema) { shown.Record(schema.names()) })
 		columns.Reset("c", "new", []string{"t"})
 	})
 
 	uitest.Eventually(t, app, func() bool { return len(api.TablesAsked()) == 1 }, "the columns are asked for")
-	uitest.Consistently(t, app, 100*time.Millisecond, func() bool { return len(columns.columns["t"]) == 0 },
+	uitest.Consistently(t, app, 100*time.Millisecond, func() bool { return len(columns.InQuery("SELECT * FROM t")) == 0 },
 		"the columns are not those of the earlier database")
+	if got := shown.Calls(); len(got) != 0 {
+		t.Errorf("columns given = %v, want none as another database is picked", got)
+	}
 }
