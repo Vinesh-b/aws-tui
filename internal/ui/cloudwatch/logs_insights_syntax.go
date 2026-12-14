@@ -24,14 +24,14 @@ const (
 )
 
 var insightsTokenColours = map[insightsTokenKind]tcell.Color{
-	insightsCommand:  tcell.NewHexColor(0xC678DD),
-	insightsKeyword:  tcell.NewHexColor(0xE06C75),
-	insightsFunction: tcell.NewHexColor(0x61AFEF),
-	insightsField:    tcell.NewHexColor(0xE5C07B),
-	insightsString:   tcell.NewHexColor(0x98C379),
-	insightsRegex:    tcell.NewHexColor(0x56B6C2),
-	insightsNumber:   tcell.NewHexColor(0xD19A66),
-	insightsComment:  tcell.NewHexColor(0x7F848E),
+	insightsCommand:  core.SyntaxPurple,
+	insightsKeyword:  core.SyntaxRed,
+	insightsFunction: core.SyntaxBlue,
+	insightsField:    core.SyntaxYellow,
+	insightsString:   core.SyntaxGreen,
+	insightsRegex:    core.SyntaxCyan,
+	insightsNumber:   core.SyntaxOrange,
+	insightsComment:  core.SyntaxGrey,
 }
 
 // insightsCommands start each stage of a query, after a pipe

@@ -22,14 +22,13 @@ const (
 	sqlComment
 )
 
-// The colours are those of the Logs Insights queries
 var sqlTokenColours = map[sqlTokenKind]tcell.Color{
-	sqlKeyword:    tcell.NewHexColor(0xC678DD),
-	sqlFunction:   tcell.NewHexColor(0x61AFEF),
-	sqlQuotedName: tcell.NewHexColor(0xE5C07B),
-	sqlString:     tcell.NewHexColor(0x98C379),
-	sqlNumber:     tcell.NewHexColor(0xD19A66),
-	sqlComment:    tcell.NewHexColor(0x7F848E),
+	sqlKeyword:    core.SyntaxPurple,
+	sqlFunction:   core.SyntaxBlue,
+	sqlQuotedName: core.SyntaxYellow,
+	sqlString:     core.SyntaxGreen,
+	sqlNumber:     core.SyntaxOrange,
+	sqlComment:    core.SyntaxGrey,
 }
 
 // sqlStatements are the keywords a statement starts with

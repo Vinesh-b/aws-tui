@@ -18,10 +18,10 @@ const (
 )
 
 var jsonTokenColours = map[jsonTokenKind]tcell.Color{
-	jsonKey:     tcell.NewHexColor(0x61AFEF),
-	jsonString:  tcell.NewHexColor(0x98C379),
-	jsonNumber:  tcell.NewHexColor(0xD19A66),
-	jsonLiteral: tcell.NewHexColor(0xC678DD),
+	jsonKey:     SyntaxBlue,
+	jsonString:  SyntaxGreen,
+	jsonNumber:  SyntaxOrange,
+	jsonLiteral: SyntaxPurple,
 }
 
 // jsonSpan covers the runes [start, end) of a line.
