@@ -10,7 +10,7 @@ var Service = core.Service{
 	Id:          core.DYNAMODB,
 	Icon:        "󰆼",
 	Description: "View and search DynamoDB tables",
-	Shortcut:    '3',
+	Shortcut:    '2',
 	Aliases:     []string{"ddb"},
 	Build: func(appCtx *core.AppContext) core.ServicePage {
 		return NewDynamoDBHomeView(appCtx, awsapi.NewDynamoDBApi(appCtx.GetApiClients(), appCtx.Logger))

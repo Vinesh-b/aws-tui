@@ -10,7 +10,7 @@ var LogsService = core.Service{
 	Id:          core.CLOUDWATCH_LOGS,
 	Icon:        "",
 	Description: "Log groups, streams and Insights queries",
-	Shortcut:    '7',
+	Shortcut:    '4',
 	Aliases:     []string{"logs"},
 	Build: func(appCtx *core.AppContext) core.ServicePage {
 		return NewLogsHomeView(appCtx, awsapi.NewCloudWatchLogsApi(appCtx.GetApiClients(), appCtx.Logger))

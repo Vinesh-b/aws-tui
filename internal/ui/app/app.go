@@ -340,11 +340,11 @@ func (inst *navigator) restart() {
 var awsServices = []core.Service{
 	lambda.Service,
 	dynamodb.Service,
-	athena.Service,
 	sfn.Service,
+	cloudwatch.LogsService,
 	s3.Service,
 	ssm.Service,
-	cloudwatch.LogsService,
+	athena.Service,
 	eventbridge.Service,
 	cloudformation.Service,
 	cloudtrail.Service,

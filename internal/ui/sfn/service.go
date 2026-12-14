@@ -10,7 +10,7 @@ var Service = core.Service{
 	Id:          core.STATE_MACHINES,
 	Icon:        "󱁊",
 	Description: "Step Functions and executions",
-	Shortcut:    '4',
+	Shortcut:    '3',
 	Aliases:     []string{"sfn"},
 	Build: func(appCtx *core.AppContext) core.ServicePage {
 		return NewStepFunctionsHomeView(
