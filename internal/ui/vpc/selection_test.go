@@ -1,6 +1,7 @@
 package vpc
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -64,7 +65,7 @@ func newSelectionFake(options ...vpcfake.Option) *vpcfake.Api {
 }
 
 // showVpcsPage shows the page with its VPCs loaded and the list focused
-func showVpcsPage(t *testing.T, api *vpcfake.Api) *VpcDetailsPageView {
+func showVpcsPage(t *testing.T, api *vpcfake.Api) (*VpcDetailsPageView, tcell.SimulationScreen) {
 	t.Helper()
 	var serviceCtx = uitest.NewServiceContextWith[awsapi.Ec2Api](api)
 	var view = NewVpcDetailsPageView(
@@ -75,13 +76,13 @@ func showVpcsPage(t *testing.T, api *vpcfake.Api) *VpcDetailsPageView {
 		NewVpcSecurityGroupsTable(serviceCtx),
 		serviceCtx,
 	)
-	uitest.ShowPage(t, serviceCtx.App, view)
+	var screen = uitest.ShowPage(t, serviceCtx.App, view)
 	uitest.OnUI(t, serviceCtx.App, func() { serviceCtx.App.SetFocus(view.VpcListTable) })
 	view.VpcListTable.RefreshVpcs(true)
 	uitest.Eventually(t, serviceCtx.App, func() bool {
 		return view.VpcListTable.GetTable().GetRowCount() == 5
 	}, "the VPCs to be listed")
-	return view
+	return view, screen
 }
 
 func pressVpcKey(t *testing.T, view *VpcDetailsPageView, key rune) {
@@ -93,7 +94,7 @@ func TestVpcPage__OpenTabFollowsTheSelectedVpc(t *testing.T) {
 	for _, tab := range vpcTabs {
 		t.Run(tab.name, func(t *testing.T) {
 			uitest.RunInBubble(t, func(t *testing.T) {
-				var view = showVpcsPage(t, newSelectionFake())
+				var view, _ = showVpcsPage(t, newSelectionFake())
 				var app = view.serviceCtx.App
 
 				// The tab is opened from the list, which keeps the focus
@@ -122,7 +123,7 @@ func TestVpcPage__MovingThroughVpcsLoadsTheOpenTabOnlyForTheVpcItStopsOn(t *test
 		t.Run(tab.name, func(t *testing.T) {
 			uitest.RunInBubble(t, func(t *testing.T) {
 				var api = newSelectionFake()
-				var view = showVpcsPage(t, api)
+				var view, _ = showVpcsPage(t, api)
 				uitest.OnUI(t, view.serviceCtx.App, func() { view.TabsView.SwitchToTab(tab.name) })
 
 				uitest.AssertMovingThroughLoadsOnlyWhereItStops(t, view.serviceCtx.App, uitest.MoveThrough[string]{
@@ -145,7 +146,7 @@ func TestVpcPage__SlowerEarlierVpcIsDropped(t *testing.T) {
 	for _, tab := range vpcTabs {
 		t.Run(tab.name, func(t *testing.T) {
 			uitest.RunInBubble(t, func(t *testing.T) {
-				var view = showVpcsPage(t, newSelectionFake(
+				var view, _ = showVpcsPage(t, newSelectionFake(
 					vpcfake.WithDelays(map[string]time.Duration{"vpc-1": 300 * time.Millisecond}),
 				))
 				var app = view.serviceCtx.App
@@ -158,6 +159,22 @@ func TestVpcPage__SlowerEarlierVpcIsDropped(t *testing.T) {
 
 				uitest.Eventually(t, app, showsLatest, "the tab to list what the latest VPC has")
 				uitest.Consistently(t, app, 500*time.Millisecond, showsLatest, "an earlier VPC replaced the latest one")
+			})
+		})
+	}
+}
+
+func TestVpcPage__TabsReportApiErrors(t *testing.T) {
+	for _, tab := range vpcTabs {
+		t.Run(tab.name, func(t *testing.T) {
+			uitest.RunInBubble(t, func(t *testing.T) {
+				var api = newSelectionFake()
+				var view, screen = showVpcsPage(t, api)
+				api.SetErr(errors.New("access denied"))
+
+				pressVpcKey(t, view, tab.key)
+
+				uitest.AwaitScreenText(t, view.serviceCtx.App, screen, "access denied")
 			})
 		})
 	}

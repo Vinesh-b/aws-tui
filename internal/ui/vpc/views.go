@@ -72,6 +72,8 @@ func NewVpcDetailsPageView(
 	}
 
 	vpcEndpointsTable.ErrorMessageCallback = errorHandler
+	vpcSubnetsTable.ErrorMessageCallback = errorHandler
+	vpcSecurityGroupsTable.ErrorMessageCallback = errorHandler
 	vpcListTable.ErrorMessageCallback = errorHandler
 
 	view.InitViewNavigation([][]core.View{{mainPage}})
