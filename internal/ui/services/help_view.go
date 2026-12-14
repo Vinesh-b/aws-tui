@@ -134,6 +134,8 @@ func helpText() string {
 			{core.FormatRune(keys.TextViewVisualMode), "Select text in visual mode"},
 			{core.FormatRune(keys.TextViewVisualLine), "Select whole lines in visual mode"},
 			{core.FormatRune(keys.TextCopy), "Copy the selected text, in visual mode"},
+			{both(core.FormatRune(keys.TextCopy)+"iw", core.FormatRune(keys.TextCopy)+"aw"), "Copy the word / the word and the blanks around it"},
+			{both("iw", "aw"), "Select the word / the word and the blanks around it, in visual mode"},
 			{core.FormatKey(keys.Escape), "Go back to normal mode"},
 		}},
 		{"Text inputs", [][2]string{

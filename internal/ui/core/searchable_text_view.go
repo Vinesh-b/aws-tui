@@ -40,6 +40,9 @@ type SearchableTextView struct {
 	// lineCursor is where the cursor is while whole lines are selected, as the
 	// text area has its own at the end of them
 	lineCursor int
+	// pendingObject is the keys typed of a text object to copy or select, such
+	// as yi of yiw
+	pendingObject string
 }
 
 func NewSearchableTextView(title string, appContext *AppContext) *SearchableTextView {
@@ -75,6 +78,9 @@ func NewSearchableTextView(title string, appContext *AppContext) *SearchableText
 
 	view.textArea.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		event = view.baseKeyInuptHandler(event)
+		if view.handleObjectKey(event) {
+			return nil
+		}
 		if view.vimMode == VimModeVisualLine {
 			view.handleVisualLineKey(event)
 			return nil
@@ -129,7 +135,9 @@ func NewSearchableTextView(title string, appContext *AppContext) *SearchableText
 		AddRune(APP_KEY_BINDINGS.MovePageBottomRune, "Move to bottom").
 		AddRune(APP_KEY_BINDINGS.TextViewVisualMode, "Visual mode to select Text").
 		AddRune(APP_KEY_BINDINGS.TextViewVisualLine, "Visual mode to select whole lines").
-		AddRune(APP_KEY_BINDINGS.TextCopy, "Copy selected text in visual mode")
+		AddRune(APP_KEY_BINDINGS.TextCopy, "Copy selected text in visual mode").
+		AddItem(FormatRune(APP_KEY_BINDINGS.TextCopy)+"iw, "+FormatRune(APP_KEY_BINDINGS.TextCopy)+"aw", "Copy the word, or with the blanks around it", nil).
+		AddItem("iw, aw", "Select the word in visual mode, or with the blanks around it", nil)
 
 	return view
 }
@@ -580,6 +588,100 @@ func (inst *SearchableTextView) leaveVisualLine(cursor int) {
 	inst.scrollToCursor()
 }
 
+// selectCharsOfLines goes from selecting whole lines to the characters between
+// the anchor and the cursor
+func (inst *SearchableTextView) selectCharsOfLines() {
+	inst.vimMode = VimModeVisual
+	// The text area has its cursor at the end of what it selects
+	var start, end = min(inst.visualAnchor, inst.lineCursor), max(inst.visualAnchor, inst.lineCursor)
+	inst.textArea.Select(start, end)
+	inst.visualAnchor = start
+	inst.scrollToCursor()
+}
+
+// handleObjectKey takes the keys of the text objects iw and aw, which are
+// copied after the copy key in normal mode and selected in visual mode. It
+// returns whether the key is one of them. Other keys drop the ones before, and
+// do what they do on their own.
+func (inst *SearchableTextView) handleObjectKey(event *tcell.EventKey) bool {
+	var pending = inst.pendingObject
+	inst.pendingObject = ""
+	if event == nil || event.Key() != tcell.KeyRune || inst.vimMode == VimModeInsert {
+		return false
+	}
+
+	// The copy key is kept as y whatever it is bound to
+	const copyOperator = "y"
+	var r = event.Rune()
+	var normal = inst.vimMode == VimModeNormal
+	switch {
+	case r == wordObjectKey && len(pending) > 0 && pending != copyOperator:
+		var around = strings.HasSuffix(pending, string(aroundObject))
+		if normal {
+			inst.copyWordObject(around)
+		} else {
+			inst.selectWordObject(around)
+		}
+	case startsObject(r) && (!normal || pending == copyOperator):
+		inst.pendingObject = pending + string(r)
+		if !normal {
+			inst.pendingObject = string(r)
+		}
+	case normal && r == APP_KEY_BINDINGS.TextCopy:
+		inst.pendingObject = copyOperator
+	default:
+		return false
+	}
+	return true
+}
+
+// copyWordObject copies the word object at the cursor, which goes to its start
+func (inst *SearchableTextView) copyWordObject(around bool) {
+	// The cursor counts as at the start of a match that is selected
+	var _, cursor, _ = inst.textArea.GetSelection()
+	var start, end = wordObject(inst.textArea.GetText(), cursor, 1, around)
+	if start == end {
+		return
+	}
+	inst.textArea.Select(start, end)
+	inst.pressKey(tcell.KeyCtrlQ, tcell.ModNone, 1)
+	inst.textArea.Select(start, start)
+	inst.scrollToCursor()
+}
+
+// selectWordObject selects the word object at the cursor when nothing is
+// selected yet, and otherwise takes in the next one in the direction of the
+// cursor
+func (inst *SearchableTextView) selectWordObject(around bool) {
+	if inst.vimMode == VimModeVisualLine {
+		inst.selectCharsOfLines()
+	}
+
+	var text, pos = inst.textArea.GetText(), inst.cursorPos()
+	var _, start, end = inst.textArea.GetSelection()
+	switch {
+	case start == end:
+		var objectStart, objectEnd = wordObject(text, pos, 1, around)
+		inst.textArea.Select(objectStart, objectEnd)
+		inst.visualAnchor = objectStart
+		inst.scrollToCursor()
+	case pos == end:
+		inst.textArea.Select(start, objectEnd(text, pos, 1, around))
+		inst.scrollToCursor()
+	default:
+		// The text area only has its cursor at the start of what is selected
+		// when it is moved there
+		for target := objectStart(text, pos, 1, around); pos > target; {
+			inst.pressKey(tcell.KeyLeft, tcell.ModShift, 1)
+			var moved = inst.cursorPos()
+			if moved >= pos {
+				return
+			}
+			pos = moved
+		}
+	}
+}
+
 // handleVisualLineKey handles the keys while whole lines are selected. The
 // moves are those of normal mode, from the cursor.
 func (inst *SearchableTextView) handleVisualLineKey(event *tcell.EventKey) {
@@ -593,12 +695,7 @@ func (inst *SearchableTextView) handleVisualLineKey(event *tcell.EventKey) {
 			inst.leaveVisualLine(inst.lineCursor)
 			return
 		case APP_KEY_BINDINGS.TextViewVisualMode:
-			inst.vimMode = VimModeVisual
-			// The text area has its cursor at the end of what it selects
-			var start, end = min(inst.visualAnchor, inst.lineCursor), max(inst.visualAnchor, inst.lineCursor)
-			inst.textArea.Select(start, end)
-			inst.visualAnchor = start
-			inst.scrollToCursor()
+			inst.selectCharsOfLines()
 			return
 		case APP_KEY_BINDINGS.TextCopy:
 			inst.pressKey(tcell.KeyCtrlQ, tcell.ModNone, 1)

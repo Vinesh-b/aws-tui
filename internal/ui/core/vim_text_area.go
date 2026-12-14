@@ -15,7 +15,7 @@ import (
 // The keys that have a binding, such as the moves and visual mode, take it
 // from the bindings, as the text views do. The others are vim's: a A I o O to
 // insert, x X D C s S, the operators d c y with a motion or doubled, p P, e
-// and counts before any of them.
+// the text objects iw and aw, and counts before any of them.
 type textAreaVim struct {
 	mode VimMode
 	// count is the count typed before a command, or 0
@@ -26,6 +26,8 @@ type textAreaVim struct {
 	// sequence is the keys typed so far of a sequence, such as the first g of
 	// gg
 	sequence []rune
+	// object is the i or a typed of a text object such as iw, or 0
+	object rune
 	// anchor and cursor are the ends of the selection of visual mode, which
 	// takes in the character under the cursor as vim's does, or the lines of
 	// both when it selects whole lines
@@ -46,6 +48,7 @@ func (inst *textAreaVim) resetPending() {
 	inst.operator = 0
 	inst.operatorCount = 0
 	inst.sequence = nil
+	inst.object = 0
 }
 
 // takeCount is the count typed, which is 1 without one, and clears it
@@ -195,6 +198,17 @@ func (inst *TextArea) handleNormalKey(event *tcell.EventKey, edit func(event *tc
 	}
 
 	var r = event.Rune()
+	if vim.object != 0 {
+		// As in vim, the operator is dropped with a key that is no object
+		var operator, around = vim.operator, vim.object == aroundObject
+		var count = vim.takeCount() * max(vim.operatorCount, 1)
+		vim.resetPending()
+		if r == wordObjectKey {
+			var start, end = wordObject(inst.GetText(), inst.cursorPos(), count, around)
+			inst.applyCharwise(operator, start, end)
+		}
+		return
+	}
 	if len(vim.sequence) > 0 {
 		var typed = append(vim.sequence, r)
 		vim.sequence = nil
@@ -215,6 +229,10 @@ func (inst *TextArea) handleNormalKey(event *tcell.EventKey, edit func(event *tc
 	}
 	if top := []rune(keys.MoveTopSequence); len(top) > 1 && r == top[0] {
 		vim.sequence = []rune{r}
+		return
+	}
+	if vim.operator != 0 && startsObject(r) {
+		vim.object = r
 		return
 	}
 	inst.runNormalRune(r, 0, edit)
@@ -556,6 +574,8 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 		inst.moveCursor(vim.cursor)
 	}
 
+	var object = vim.object
+	vim.object = 0
 	if event.Key() != tcell.KeyRune {
 		switch event.Key() {
 		case keys.Escape:
@@ -579,6 +599,13 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 	}
 
 	var r = event.Rune()
+	if object != 0 {
+		var count = vim.takeCount()
+		if r == wordObjectKey {
+			inst.selectWordObject(count, object == aroundObject)
+		}
+		return
+	}
 	if len(vim.sequence) > 0 {
 		var typed = append(vim.sequence, r)
 		vim.sequence = nil
@@ -593,6 +620,11 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 	}
 	if top := []rune(keys.MoveTopSequence); len(top) > 1 && r == top[0] {
 		vim.sequence = []rune{r}
+		return
+	}
+
+	if startsObject(r) {
+		vim.object = r
 		return
 	}
 
@@ -623,6 +655,29 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 	default:
 		inst.moveVisual(r, edit)
 	}
+}
+
+// selectWordObject selects the word objects at the cursor when one character is
+// selected, and otherwise takes in the next ones in the direction of the
+// cursor. As in vim, it selects characters even when whole lines were.
+func (inst *TextArea) selectWordObject(count int, around bool) {
+	var vim = &inst.vim
+	var text = inst.GetText()
+	switch {
+	case vim.anchor == vim.cursor:
+		if start, end := wordObject(text, vim.cursor, count, around); end > start {
+			vim.anchor, vim.cursor = start, prevRunePos(text, end)
+		}
+	case vim.anchor < vim.cursor:
+		var next = min(nextRunePos(text, vim.cursor), lineEnd(text, vim.cursor))
+		if end := objectEnd(text, next, count, around); end > next {
+			vim.cursor = prevRunePos(text, end)
+		}
+	default:
+		vim.cursor = objectStart(text, vim.cursor, count, around)
+	}
+	inst.setVimMode(VimModeVisual)
+	inst.showVisualSelection()
 }
 
 // moveVisual moves the cursor end of the visual selection by the motion

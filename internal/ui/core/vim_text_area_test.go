@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -220,6 +221,106 @@ func TestTextAreaVim__VisualMode(t *testing.T) {
 		{"Esc leaves at the cursor", "abcdef", 0, "vll<Esc>", "abcdef", 2, VimModeNormal},
 		{"v leaves", "abcdef", 0, "vlv", "abcdef", 1, VimModeNormal},
 	})
+}
+
+func TestTextAreaVim__WordObjectsAreCopied(t *testing.T) {
+	var text = "one  two, x\n\n  end"
+	var tests = []struct {
+		name       string
+		cursor     int
+		keys       string
+		want       []string
+		wantCursor int
+	}{
+		{"iw from inside the word", 6, "yiw", []string{"two"}, 5},
+		{"iw on blanks", 4, "yiw", []string{"  "}, 3},
+		{"iw on punctuation", 8, "yiw", []string{","}, 8},
+		{"aw takes the blanks after", 1, "yaw", []string{"one  "}, 0},
+		{"aw without blanks after takes those before", 6, "yaw", []string{"  two"}, 3},
+		{"aw on the last word", 10, "yaw", []string{" x"}, 9},
+		{"aw on blanks takes the word after", 4, "yaw", []string{"  two"}, 3},
+		{"iw counts the blanks", 0, "y3iw", []string{"one  two"}, 0},
+		{"aw with a count", 0, "2yaw", []string{"one  two"}, 0},
+		{"counts stop at the end of the line", 10, "y9iw", []string{"x"}, 10},
+		{"nothing on an empty line", 12, "yiw", nil, 12},
+		{"a key that is no object drops the operator", 6, "yizw", nil, 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var area, copied = newVimArea(t, text, tt.cursor)
+
+			pressVim(t, area, tt.keys)
+
+			if got := copied.Calls(); !slices.Equal(got, tt.want) {
+				t.Errorf("copied %q, want %q", got, tt.want)
+			}
+			if got := area.cursorPos(); got != tt.wantCursor {
+				t.Errorf("cursor = %d, want %d", got, tt.wantCursor)
+			}
+			if got := area.GetText(); got != text || area.VimMode() != VimModeNormal {
+				t.Errorf("text = %q in mode %v, want it unchanged in normal mode", got, area.VimMode())
+			}
+		})
+	}
+}
+
+func TestTextAreaVim__WordObjectsWithTheOtherOperators(t *testing.T) {
+	runVimCases(t, []vimCase{
+		{"diw", "one two three", 5, "diw", "one  three", 4, VimModeNormal},
+		{"daw", "one two three", 5, "daw", "one three", 4, VimModeNormal},
+		{"ciw", "one two three", 5, "ciwX", "one X three", 5, VimModeInsert},
+		{"i still inserts", "one", 0, "iw", "wone", 1, VimModeInsert},
+		{"a still appends", "one", 0, "aw", "owne", 2, VimModeInsert},
+	})
+}
+
+func TestTextAreaVim__WordObjectsAreSelected(t *testing.T) {
+	var tests = []struct {
+		name   string
+		cursor int
+		keys   string
+		want   string
+	}{
+		{"iw", 5, "viw", "two"},
+		{"aw", 5, "vaw", "two "},
+		{"aw on the last word", 9, "vaw", " three"},
+		{"iw again takes in the blanks", 5, "viwiw", "two "},
+		{"aw again takes in the next word", 1, "vawaw", "one two "},
+		{"aw after iw", 1, "viwaw", "one two"},
+		{"with a count", 0, "v3iw", "one two"},
+		{"backwards takes in the rest of the word", 6, "vhiw", "two"},
+		{"backwards twice", 6, "vhiwiw", " two"},
+		{"backwards with aw", 6, "vhhaw", "one two"},
+		{"from whole lines", 5, "Viw", "two"},
+		{"moves go on from the end", 5, "viwl", "two "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var area, _ = newVimArea(t, "one two three\nend", tt.cursor)
+
+			pressVim(t, area, tt.keys)
+
+			if got, _, _ := area.GetSelection(); got != tt.want {
+				t.Errorf("selected %q, want %q", got, tt.want)
+			}
+			if area.VimMode() != VimModeVisual {
+				t.Errorf("mode = %v, want visual", area.VimMode())
+			}
+		})
+	}
+}
+
+func TestTextAreaVim__AMoveBoundToIIsNotAnObject(t *testing.T) {
+	keepBindings(t)
+	APP_KEY_BINDINGS.MoveUpRune = 'i'
+	APP_KEY_BINDINGS.TextViewInsertMode = 'h'
+	var area, _ = newVimArea(t, "one\ntwo", 4)
+
+	pressVim(t, area, "vi")
+
+	if got, _, _ := area.GetSelection(); got != "one\nt" {
+		t.Errorf("selected %q, want up to the line above", got)
+	}
 }
 
 func TestTextAreaVim__VisualLineMode(t *testing.T) {

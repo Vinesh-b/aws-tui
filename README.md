@@ -100,6 +100,8 @@ Tables that load their rows a page at a time, such as log events or S3 objects, 
 | `v` | Select text in visual mode | `textViewVisualMode` |
 | `V` | Select whole lines in visual mode | `textViewVisualLine` |
 | `y` | Copy the selected text, in visual mode | `textCopy` |
+| `yiw` / `yaw` | Copy the word / the word and the blanks around it | `textCopy`, then `iw` / `aw` |
+| `iw` / `aw` | Select the word / the word and the blanks around it, in visual mode | — |
 | `Esc` | Go back to normal mode | `escape` |
 | `i`, `u` / `Ctrl+R` | Insert mode, undo / redo; text views are read-only, so these change nothing yet | `textViewInsertMode`, `textViewUndo` / `textViewRedo` |
 

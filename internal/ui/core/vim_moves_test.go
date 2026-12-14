@@ -1,6 +1,7 @@
 package core
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -436,5 +437,82 @@ func TestSearchableTextView__VisualLineModeTakesTextSetWhileItIsOn(t *testing.T)
 
 	if got, _, _ := view.textArea.GetSelection(); got != "ab" {
 		t.Errorf("selected %q, want the line", got)
+	}
+}
+
+func TestSearchableTextView__WordObjectsAreCopied(t *testing.T) {
+	var text = "one \"two\" three"
+	var tests = []struct {
+		name       string
+		cursor     int
+		keys       string
+		want       []string
+		wantCursor int
+	}{
+		{"iw", 6, "yiw", []string{"two"}, 5},
+		{"aw", 1, "yaw", []string{"one "}, 0},
+		{"aw on the last word", 12, "yaw", []string{" three"}, 9},
+		{"y typed twice", 6, "yyiw", []string{"two"}, 5},
+		{"other keys drop the ones before", 6, "ylw", nil, 8},
+		{"iw alone", 5, "iw", nil, 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var appCtx, _, copied = newClipboardTest(t)
+			var view = NewSearchableTextView("Text", appCtx)
+			view.SetText(text, false)
+			drawPrimitive(t, view, 42, 12)
+			view.textArea.Select(tt.cursor, tt.cursor)
+
+			for _, r := range tt.keys {
+				view.textArea.InputHandler()(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone), func(tview.Primitive) {})
+			}
+
+			if got := copied.Calls(); !slices.Equal(got, tt.want) {
+				t.Errorf("copied %q, want %q", got, tt.want)
+			}
+			if tt.want != nil {
+				assertTextCursor(t, view, 0, tt.wantCursor, "after the keys")
+			}
+			if selected, _, _ := view.textArea.GetSelection(); selected != "" {
+				t.Errorf("%q is still selected", selected)
+			}
+		})
+	}
+}
+
+func TestSearchableTextView__WordObjectsAreSelected(t *testing.T) {
+	var tests = []struct {
+		name   string
+		cursor int
+		keys   string
+		want   string
+	}{
+		{"iw", 5, "viw", "two"},
+		{"aw", 5, "vaw", "two "},
+		{"iw again takes in the blanks", 5, "viwiw", "two "},
+		{"aw again takes in the next word", 1, "vawaw", "one two "},
+		{"backwards", 7, "vhhiw", "two"},
+		{"backwards twice", 7, "vhhiwiw", " two"},
+		{"backwards with aw", 4, "vhaw", "one "},
+		{"from whole lines", 5, "Viw", "two"},
+		{"another key drops the i", 5, "vil", "w"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var view, press = newMovesTextView(t, "one two three\nend")
+			view.textArea.Select(tt.cursor, tt.cursor)
+
+			for _, r := range tt.keys {
+				press(tcell.KeyRune, r)
+			}
+
+			if got, _, _ := view.textArea.GetSelection(); got != tt.want {
+				t.Errorf("selected %q, want %q", got, tt.want)
+			}
+			if view.vimMode != VimModeVisual {
+				t.Errorf("mode = %v, want visual", view.vimMode)
+			}
+		})
 	}
 }
