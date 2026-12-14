@@ -145,7 +145,7 @@ func (inst *PickerView) Load(load func(ctx context.Context) ([]string, error)) {
 			}
 			inst.loading = false
 			if err != nil {
-				inst.ErrorMessageCallback("%s", err.Error())
+				inst.ErrorMessageCallback("%s", core.ErrorText(err))
 			}
 			inst.show(names, pickerEmptyText)
 			// Failing to load them does not forget the one picked before

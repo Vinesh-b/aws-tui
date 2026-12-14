@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"aws-tui/internal/awsapi"
+	"aws-tui/internal/settings"
 	"aws-tui/internal/ui/cloudwatch/cloudwatchfake"
 	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/uitest"
@@ -390,4 +391,60 @@ func TestInsightsPageView__TheRunKeyRunsTheQueryWhileItIsTyped(t *testing.T) {
 	if got := api.Queries(); len(got) != 1 || got[0] != "fields @message | limit 5" {
 		t.Errorf("queries = %q, want the one typed", got)
 	}
+}
+
+func TestInsightsPageView__SavedQueriesAreNotReplacedOrDeletedUntilConfirmed(t *testing.T) {
+	var view = newInsightsPageView(t, cloudwatchfake.New())
+	var app = view.serviceCtx.App
+	var form = view.QueryView
+	var save = func(name string, query string) {
+		form.nameInput.SetText(name)
+		form.queryTextArea.SetText(query, false)
+		form.SaveQuery()
+	}
+	uitest.OnUI(t, app, func() {
+		app.SetRoot(view, true)
+		view.TabView.SwitchToTab(InsightsTabQuery)
+		for _, name := range []string{"a", "b", "c"} {
+			save(name, "fields "+name)
+		}
+		app.SetFocus(form.savedTable)
+	})
+	var assertSaved = func(want ...settings.SavedQuery) {
+		t.Helper()
+		uitest.OnUI(t, app, func() {
+			if !slices.Equal(form.queries.Saved, want) {
+				t.Errorf("saved = %+v, want %+v", form.queries.Saved, want)
+			}
+		})
+	}
+	var a, b, c = settings.SavedQuery{Name: "a", Query: "fields a"}, settings.SavedQuery{Name: "b", Query: "fields b"},
+		settings.SavedQuery{Name: "c", Query: "fields c"}
+
+	uitest.OnUI(t, app, func() { save("a", "fields new") })
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.Escape)
+	assertSaved(a, b, c)
+
+	// Sorted the other way, the first row is the last query
+	uitest.OnUI(t, app, func() {
+		form.savedTable.CycleSort(0)
+		form.savedTable.CycleSort(0)
+		form.savedTable.Select(1, 0)
+		form.deleteSelectedQuery()
+	})
+	assertSaved(a, b, c)
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusRight)
+	uitest.PressKey(t, app, tcell.KeyEnter)
+	assertSaved(a, b)
+}
+
+func TestInsightsPageView__TheRecordHasItsTitle(t *testing.T) {
+	var view = newInsightsPageView(t, cloudwatchfake.New())
+
+	uitest.OnUI(t, view.serviceCtx.App, func() {
+		view.RecordView.SetSearchText("")
+		if got := view.RecordView.GetTitle(); got != "Record" {
+			t.Errorf("title = %q, want Record", got)
+		}
+	})
 }

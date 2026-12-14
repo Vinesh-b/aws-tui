@@ -43,7 +43,7 @@ func NewLogsInsightsPageView(
 ) *LogsInsightsPageView {
 	var queryView = NewInsightsQueryInputView(serviceCtx.AppContext)
 	var recordView = core.CreateJsonTableDataView(serviceCtx.AppContext, resultsTable, -1)
-	recordView.SetTitle("Record")
+	recordView.Rename("Record")
 	recordView.SetJsonHighlighting(true)
 
 	var tabView = core.NewTabViewHorizontal(serviceCtx.AppContext).
@@ -88,6 +88,7 @@ func NewLogsInsightsPageView(
 	selectedGroupsTable.ErrorMessageCallback = errorHandler
 	resultsTable.ErrorMessageCallback = errorHandler
 	queryView.ErrorMessageCallback = errorHandler
+	queryView.SetConfirmFunc(serviceView.Confirm)
 
 	// The query, the first pane, is the first thing to enter, while there are
 	// no results

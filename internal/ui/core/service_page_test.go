@@ -154,3 +154,17 @@ func TestServicePageView__TheRunKeyDoesNothingWhileAMessageIsShown(t *testing.T)
 		t.Errorf("runs = %d, want none while there is something to confirm", runs)
 	}
 }
+
+func TestServicePageView__EscapeClosesAMessage(t *testing.T) {
+	var appCtx, page = newMessageTest(t)
+	appCtx.App.QueueUpdate(func() { page.DisplayMessage(ErrorPrompt, "access denied") })
+	waitFor(t, "the message to be shown", func() bool {
+		return shownMessage(t, appCtx, page, ErrorPrompt) == "access denied"
+	})
+
+	appCtx.App.QueueEvent(tcell.NewEventKey(APP_KEY_BINDINGS.Escape, 0, tcell.ModNone))
+
+	waitFor(t, "the message to be closed", func() bool {
+		return shownMessage(t, appCtx, page, ErrorPrompt) == ""
+	})
+}

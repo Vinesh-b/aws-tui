@@ -49,6 +49,20 @@ func (inst *HelpView) AddItem(shortcut string, descirption string, handler func(
 	return inst
 }
 
+// textSize is the width and height that show every row in full
+func (inst *HelpView) textSize() (int, int) {
+	const columnGap = 1
+	var width = columnGap
+	for col := range inst.table.GetColumnCount() {
+		var widest = 0
+		for row := range inst.table.GetRowCount() {
+			widest = max(widest, tview.TaggedStringWidth(inst.table.GetCell(row, col).Text))
+		}
+		width += widest
+	}
+	return width, inst.table.GetRowCount()
+}
+
 // AddRune lists a rune binding, formatted from the binding itself so the help
 // follows any change to APP_KEY_BINDINGS.
 func (inst *HelpView) AddRune(key rune, description string) *HelpView {
@@ -67,10 +81,33 @@ type FloatingHelpView struct {
 
 func NewFloatingHelpView(appCtx *AppContext) *FloatingHelpView {
 	var helpView = NewHelpView(appCtx)
-	return &FloatingHelpView{
-		Flex: FloatingViewRelative("Available actions", helpView, 50, 70),
-		View: helpView,
+	var window = tview.NewFlex().AddItem(helpView, 0, 1, true)
+	window.SetBorder(true).SetTitle("Available actions")
+
+	return &FloatingHelpView{Flex: window, View: helpView}
+}
+
+// Draw makes the view as large as its text, in the middle of the pane it was
+// given. A pane can be too small for that, so it reaches over those around it
+// while it has the focus, as the view with the focus is drawn last. Without
+// the focus they would be drawn over it, so it stays in its pane.
+func (inst *FloatingHelpView) Draw(screen tcell.Screen) {
+	var paneX, paneY, paneWidth, paneHeight = inst.GetRect()
+	var x, y, maxWidth, maxHeight = paneX, paneY, paneWidth, paneHeight
+	if inst.HasFocus() {
+		x, y = 0, 0
+		maxWidth, maxHeight = screen.Size()
 	}
+
+	const borders = 2
+	var width, height = inst.View.textSize()
+	width, height = min(width+borders, maxWidth), min(height+borders, maxHeight)
+	var left = paneX + (paneWidth-width)/2
+	var top = paneY + (paneHeight-height)/2
+	inst.SetRect(
+		max(min(left, x+maxWidth-width), x), max(min(top, y+maxHeight-height), y), width, height,
+	)
+	inst.Flex.Draw(screen)
 }
 
 func (inst *FloatingHelpView) GetLastFocusedView() tview.Primitive {

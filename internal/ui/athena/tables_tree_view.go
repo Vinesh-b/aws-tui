@@ -286,7 +286,7 @@ func (inst *TablesTreeView) toggle(node *tview.TreeNode) {
 	inst.columns.Load(table.name, func(schema *tableSchema) {
 		if schema.err != nil {
 			showMessageBelow(node, columnsFailedMessage)
-			inst.ErrorMessageCallback("%s", schema.err.Error())
+			inst.ErrorMessageCallback("%s", core.ErrorText(schema.err))
 			return
 		}
 		showColumns(node, schema)
@@ -392,7 +392,7 @@ func (inst *TablesTreeView) LoadTables(catalog string, database string) {
 	dataLoader.AsyncLoadData(func(ctx context.Context) {
 		var tables, err = inst.serviceCtx.Api.ListTables(ctx, catalog, database)
 		if err != nil {
-			inst.ErrorMessageCallback("%s", err.Error())
+			inst.ErrorMessageCallback("%s", core.ErrorText(err))
 		}
 		for _, table := range tables {
 			names = append(names, aws.ToString(table.Name))

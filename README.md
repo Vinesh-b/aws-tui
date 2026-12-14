@@ -68,7 +68,7 @@ Going back and forward works like the history of a browser, and also across serv
 | `q` | Query the table, such as a DynamoDB table, or the marked log groups with Insights | `tableQuery` |
 | `s` | Scan the DynamoDB table | `tableScan` |
 | `m` | Mark a log group to query with Insights | `mark` |
-| `x`, `dd` | Unmark a log group, delete a saved query, or delete a DynamoDB item. Athena queries and DynamoDB items are only deleted once it is confirmed. | `removeItem`, `removeItemSequence` |
+| `x`, `dd` | Unmark a log group, delete a saved query, or delete a DynamoDB item. Queries and DynamoDB items are only deleted once it is confirmed. | `removeItem`, `removeItemSequence` |
 
 Tables that load their rows a page at a time, such as log events or S3 objects, load the next page when the cursor moves down from the last row (with `j`, Down, PgDn or `G`). The cursor stays where it was, so moving down again goes on into the new rows.
 

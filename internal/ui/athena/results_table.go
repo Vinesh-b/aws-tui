@@ -271,7 +271,7 @@ func (inst *QueryResultsTable) finish(run *queryRun, status string, err error) {
 		run.done = true
 		inst.setStatus(status)
 		if err != nil {
-			inst.ErrorMessageCallback("%s", err.Error())
+			inst.ErrorMessageCallback("%s", core.ErrorText(err))
 		}
 	})
 }
@@ -322,7 +322,7 @@ func (inst *QueryResultsTable) runQuery(run *queryRun, query awsapi.AthenaQuery)
 			return
 		case <-run.stop:
 			if err = api.StopQuery(ctx, queryId); err != nil {
-				inst.ErrorMessageCallback("%s", err.Error())
+				inst.ErrorMessageCallback("%s", core.ErrorText(err))
 			}
 			stopping = err == nil
 		case <-time.After(inst.pollInterval):
@@ -384,7 +384,7 @@ func (inst *QueryResultsTable) loadMore() {
 			}
 			inst.MoreLoaded()
 			if err != nil {
-				inst.ErrorMessageCallback("%s", err.Error())
+				inst.ErrorMessageCallback("%s", core.ErrorText(err))
 				return
 			}
 

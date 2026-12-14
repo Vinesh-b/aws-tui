@@ -1,6 +1,7 @@
 package core
 
 import (
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -35,6 +36,14 @@ func (inst *MessagePromptView) SetText(text string) {
 	inst.textView.SetText(text)
 }
 
+// SetSelectedFunc sets what closes the message, with the button or escape
 func (inst *MessagePromptView) SetSelectedFunc(handler func()) {
 	inst.button.SetSelectedFunc(handler)
+	inst.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == APP_KEY_BINDINGS.Escape {
+			handler()
+			return nil
+		}
+		return event
+	})
 }
