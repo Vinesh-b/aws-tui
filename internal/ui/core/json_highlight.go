@@ -2,6 +2,7 @@ package core
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -51,7 +52,7 @@ func lexJsonLine(line []rune) []jsonSpan {
 
 			var kind = jsonString
 			var next = end
-			for next < length && line[next] == ' ' {
+			for next < length && (line[next] == ' ' || line[next] == '\t') {
 				next++
 			}
 			if next < length && line[next] == ':' {
@@ -175,27 +176,31 @@ func (inst *syntaxTextArea) paintSyntax(screen tcell.Screen) {
 	var rowOffset, colOffset = inst.GetOffset()
 
 	for row := 0; row < height && rowOffset+row < len(inst.lines); row++ {
-		var line = []rune(inst.lines[rowOffset+row])
-		var col, idx = 0, 0
+		var line = inst.lines[rowOffset+row]
+		var spans = inst.lexer([]rune(line))
+		var col, idx, state = x - colOffset, 0, -1
 
-		for _, span := range inst.lexer(line) {
-			for ; idx < span.Start; idx++ {
-				col += runeDisplayWidth(line[idx])
-			}
-			for ; idx < span.End; idx++ {
-				var runeWidth = runeDisplayWidth(line[idx])
-				var screenCol = x + col - colOffset
-				col += runeWidth
+		// The text area draws whole grapheme clusters, and tabs as TabSize
+		// columns, so the columns are counted in the same way
+		for len(line) > 0 && len(spans) > 0 && col < x+width {
+			var cluster string
+			var boundaries int
+			cluster, line, boundaries, state = uniseg.StepString(line, state)
 
-				if runeWidth == 0 || screenCol < x || screenCol+runeWidth > x+width {
-					continue
-				}
-				var str, style, _ = screen.Get(screenCol, y+row)
-				screen.Put(screenCol, y+row, str, style.Foreground(span.Colour))
+			var clusterWidth = boundaries >> uniseg.ShiftWidth
+			if cluster == "\t" {
+				clusterWidth = tview.TabSize
 			}
-			if x+col-colOffset >= x+width {
-				break
+			for len(spans) > 0 && spans[0].End <= idx {
+				spans = spans[1:]
 			}
+			if len(spans) > 0 && spans[0].Start <= idx &&
+				clusterWidth > 0 && col >= x && col+clusterWidth <= x+width {
+				var str, style, _ = screen.Get(col, y+row)
+				screen.Put(col, y+row, str, style.Foreground(spans[0].Colour))
+			}
+			col += clusterWidth
+			idx += utf8.RuneCountInString(cluster)
 		}
 	}
 }

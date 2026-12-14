@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -130,6 +131,88 @@ func TestSearchableTextView__HighlightingFollowsHorizontalScroll(t *testing.T) {
 	}
 	if got := foregroundAt(screen, 5, 1); got != jsonTokenColours[jsonString] {
 		t.Errorf("scrolled string colour = %v, want %v", got, jsonTokenColours[jsonString])
+	}
+}
+
+// assertTokenColours checks the colour of every cell of the tokens on a row.
+// The tokens are found in the drawn text, so it does not matter how wide the
+// text before them is.
+func assertTokenColours(
+	t *testing.T, screen tcell.SimulationScreen, y int, tokens map[string]jsonTokenKind,
+) {
+	t.Helper()
+	var width, _ = screen.Size()
+	var row strings.Builder
+	var columns = map[int]int{}
+	for x := 0; x < width; {
+		var text, _, cellWidth = screen.Get(x, y)
+		columns[row.Len()] = x
+		row.WriteString(text)
+		x += max(cellWidth, 1)
+	}
+
+	var coloured = map[int]bool{}
+	for token, kind := range tokens {
+		var start = strings.Index(row.String(), token)
+		if start < 0 {
+			t.Fatalf("%s is not drawn on row %d: %q", token, y, row.String())
+		}
+		for offset := start; offset < start+len(token); offset++ {
+			var x, ok = columns[offset]
+			if !ok {
+				continue
+			}
+			coloured[x] = true
+			if got := foregroundAt(screen, x, y); got != jsonTokenColours[kind] {
+				t.Errorf("%s: colour at column %d = %v, want %v", token, x, got, jsonTokenColours[kind])
+			}
+		}
+	}
+	for _, x := range columns {
+		for _, colour := range jsonTokenColours {
+			if !coloured[x] && foregroundAt(screen, x, y) == colour {
+				t.Errorf("column %d is outside the tokens but was coloured %v", x, colour)
+			}
+		}
+	}
+}
+
+func TestHighlighting__ColoursWholeTokensAfterTabsAndWideText(t *testing.T) {
+	var tests = []struct {
+		name   string
+		line   string
+		tokens map[string]jsonTokenKind
+	}{
+		{"tab indent", "\t\t\"name\": \"orders\",", map[string]jsonTokenKind{
+			`"name"`: jsonKey, `"orders"`: jsonString,
+		}},
+		{"tab after the key", "  \"count\":\t12,", map[string]jsonTokenKind{
+			`"count"`: jsonKey, `12`: jsonNumber,
+		}},
+		{"tab before the colon", "  \"count\"\t: 12,", map[string]jsonTokenKind{
+			`"count"`: jsonKey, `12`: jsonNumber,
+		}},
+		{"wide characters", `  "a": "日本語", "on": true`, map[string]jsonTokenKind{
+			`"a"`: jsonKey, `"日本語"`: jsonString, `"on"`: jsonKey, `true`: jsonLiteral,
+		}},
+		{"joined emoji", "  \"a\": \"👨\u200d👩\u200d👧\", \"on\": true", map[string]jsonTokenKind{
+			`"a"`: jsonKey, "\"👨\u200d👩\u200d👧\"": jsonString, `"on"`: jsonKey, `true`: jsonLiteral,
+		}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var text = "{\n" + test.line + "\n}"
+
+			var view = newJsonTextView(text)
+			view.SetJsonHighlighting(true)
+			assertTokenColours(t, drawTextView(t, view, 50, 4), 1, test.tokens)
+
+			var area = NewTextArea("json", newTestAppContext())
+			area.SetJsonHighlighting(true)
+			area.SetText(text, false)
+			assertTokenColours(t, drawTextArea(t, area, 50, 4), 1, test.tokens)
+		})
 	}
 }
 
