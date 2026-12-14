@@ -96,6 +96,7 @@ var generalKeyBindingInfos = []KeyBindingInfo{
 	{Name: "textViewWordRight", Group: "Text views", Description: "Move a word forward"},
 	{Name: "textViewWordLeft", Group: "Text views", Description: "Move a word back"},
 	{Name: "textViewVisualMode", Group: "Text views", Description: "Select text in visual mode"},
+	{Name: "textViewVisualLine", Group: "Text views", Description: "Select whole lines in visual mode"},
 	{Name: "textViewInsertMode", Group: "Text views", Description: "Insert mode, which changes nothing as text views are read-only"},
 	{Name: "textViewUndo", Group: "Text views", Description: "Undo"},
 	{Name: "textViewRedo", Group: "Text views", Description: "Redo"},

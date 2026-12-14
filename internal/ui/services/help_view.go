@@ -132,6 +132,7 @@ func helpText() string {
 			{both(core.FormatKey(keys.TextViewPageUp), core.FormatKey(keys.TextViewPageDown)), "Move half a page up / down"},
 			{both(moveTop, core.FormatRune(keys.MovePageBottomRune)), "Move to the top / bottom"},
 			{core.FormatRune(keys.TextViewVisualMode), "Select text in visual mode"},
+			{core.FormatRune(keys.TextViewVisualLine), "Select whole lines in visual mode"},
 			{core.FormatRune(keys.TextCopy), "Copy the selected text, in visual mode"},
 			{core.FormatKey(keys.Escape), "Go back to normal mode"},
 		}},

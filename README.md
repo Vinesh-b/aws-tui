@@ -98,6 +98,7 @@ Tables that load their rows a page at a time, such as log events or S3 objects, 
 | `PgDn` / `PgUp`, `Ctrl+F` / `Ctrl+B` | Move a page down / up | — |
 | `/`, `n` / `N` | Search, and go to the next / previous match from the cursor | `find`, `nextSearch` / `prevSearch` |
 | `v` | Select text in visual mode | `textViewVisualMode` |
+| `V` | Select whole lines in visual mode | `textViewVisualLine` |
 | `y` | Copy the selected text, in visual mode | `textCopy` |
 | `Esc` | Go back to normal mode | `escape` |
 | `i`, `u` / `Ctrl+R` | Insert mode, undo / redo; text views are read-only, so these change nothing yet | `textViewInsertMode`, `textViewUndo` / `textViewRedo` |

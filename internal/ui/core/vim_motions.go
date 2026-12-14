@@ -23,6 +23,14 @@ func lineEnd(text string, pos int) int {
 	return len(text)
 }
 
+// wholeLines is the start of the line start is on and the end of the line end
+// is on, with its newline. Both are taken to be in the text, which can have
+// changed since they were.
+func wholeLines(text string, start int, end int) (int, int) {
+	start, end = min(start, len(text)), min(end, len(text))
+	return lineStart(text, start), min(lineEnd(text, end)+1, len(text))
+}
+
 func nextRunePos(text string, pos int) int {
 	if pos >= len(text) {
 		return len(text)

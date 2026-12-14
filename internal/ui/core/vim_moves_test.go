@@ -344,3 +344,97 @@ func TestSearchableTextView__MatchesAreFoundFromTheCursor(t *testing.T) {
 	press(tcell.KeyRune, 'N')
 	assertMatch(8, "after N from the second line")
 }
+
+func TestSearchableTextView__VisualLineModeSelectsWholeLines(t *testing.T) {
+	var text = "one\n  two\nthree\nfour"
+	var tests = []struct {
+		name   string
+		cursor int
+		keys   string
+		want   string
+	}{
+		{"the line of the cursor", 6, "V", "  two\n"},
+		{"down", 6, "Vj", "  two\nthree\n"},
+		{"up", 6, "Vk", "one\n  two\n"},
+		{"up and back down past the line", 6, "Vkjj", "  two\nthree\n"},
+		{"to the bottom", 6, "VG", "  two\nthree\nfour"},
+		{"to the top", 6, "Vg", "one\n  two\n"},
+		{"moves in the line", 6, "V$0^", "  two\n"},
+		{"from characters", 1, "vjV", "one\n  two\n"},
+		{"back to characters", 4, "Vjv", "  two\n"},
+		{"search keys leave it", 6, "Vn", "  two\n"},
+		{"V again leaves", 6, "VjV", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var view, press = newMovesTextView(t, text)
+			view.textArea.Select(tt.cursor, tt.cursor)
+
+			for _, r := range tt.keys {
+				press(tcell.KeyRune, r)
+			}
+
+			if got, _, _ := view.textArea.GetSelection(); got != tt.want {
+				t.Errorf("selected %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSearchableTextView__VisualLineModeMovesByPages(t *testing.T) {
+	var view, press = newMovesTextView(t, strings.Repeat("line\n", 40))
+
+	press(tcell.KeyRune, 'V')
+	press(tcell.KeyCtrlD, 0)
+	press(tcell.KeyCtrlF, 0)
+	press(tcell.KeyCtrlU, 0)
+
+	if got, _, _ := view.textArea.GetSelection(); got != strings.Repeat("line\n", 11) {
+		t.Errorf("selected %d lines, want 11", strings.Count(got, "\n"))
+	}
+}
+
+func TestSearchableTextView__VisualLineModeCopiesTheLinesAndLeaves(t *testing.T) {
+	var appCtx, _, copied = newClipboardTest(t)
+	var view = NewSearchableTextView("Text", appCtx)
+	view.SetText("one\ntwo\nthree", false)
+	drawPrimitive(t, view, 42, 12)
+
+	for _, r := range "Vjy" {
+		view.textArea.InputHandler()(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone), func(tview.Primitive) {})
+	}
+
+	if got := copied.Calls(); len(got) != 1 || got[0] != "one\ntwo\n" {
+		t.Errorf("copied %q, want the two lines", got)
+	}
+	if view.vimMode != VimModeNormal {
+		t.Errorf("mode = %v, want normal", view.vimMode)
+	}
+	assertTextCursor(t, view, 0, 0, "after y")
+}
+
+func TestSearchableTextView__EscLeavesVisualLineModeAtTheCursor(t *testing.T) {
+	var view, press = newMovesTextView(t, "one\ntwo\nthree")
+
+	press(tcell.KeyRune, 'V')
+	press(tcell.KeyRune, 'j')
+	press(tcell.KeyEscape, 0)
+
+	if view.vimMode != VimModeNormal {
+		t.Errorf("mode = %v, want normal", view.vimMode)
+	}
+	assertTextCursor(t, view, 1, 0, "after Esc")
+}
+
+func TestSearchableTextView__VisualLineModeTakesTextSetWhileItIsOn(t *testing.T) {
+	var view, press = newMovesTextView(t, "one\ntwo\nthree")
+	press(tcell.KeyRune, 'G')
+	press(tcell.KeyRune, 'V')
+
+	view.SetText("ab", false)
+	press(tcell.KeyRune, 'k')
+
+	if got, _, _ := view.textArea.GetSelection(); got != "ab" {
+		t.Errorf("selected %q, want the line", got)
+	}
+}

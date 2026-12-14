@@ -37,7 +37,7 @@ func TestMatchLines__MatchesCountRuneForEveryMatch(t *testing.T) {
 func TestSearchableTextView__VisualModeFollowsItsKeyBinding(t *testing.T) {
 	var original = APP_KEY_BINDINGS
 	t.Cleanup(func() { APP_KEY_BINDINGS = original })
-	APP_KEY_BINDINGS.TextViewVisualMode = 'V'
+	APP_KEY_BINDINGS.TextViewVisualMode = 'z'
 	var view = NewSearchableTextView("Record", newTestAppContext())
 	var press = func(r rune) {
 		view.textArea.InputHandler()(tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone), func(tview.Primitive) {})
@@ -47,9 +47,9 @@ func TestSearchableTextView__VisualModeFollowsItsKeyBinding(t *testing.T) {
 	if view.vimMode != VimModeNormal {
 		t.Fatalf("v changed the mode to %v, want it to stay normal", view.vimMode)
 	}
-	press('V')
+	press('z')
 	if view.vimMode != VimModeVisual {
-		t.Errorf("V gave mode %v, want visual", view.vimMode)
+		t.Errorf("z gave mode %v, want visual", view.vimMode)
 	}
 }
 

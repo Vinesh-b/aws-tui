@@ -108,6 +108,7 @@ type KeyBindings struct {
 	TextViewUndo       rune
 	TextViewRedo       tcell.Key
 	TextViewVisualMode rune
+	TextViewVisualLine rune
 	TextViewInsertMode rune
 
 	// Sequences are keys typed one after the other that do what the key they
@@ -174,6 +175,7 @@ var APP_KEY_BINDINGS = KeyBindings{
 	TextViewUndo:       'u',
 	TextViewRedo:       tcell.KeyCtrlR,
 	TextViewVisualMode: 'v',
+	TextViewVisualLine: 'V',
 	TextViewInsertMode: 'i',
 
 	MoveTopSequence:     "gg",

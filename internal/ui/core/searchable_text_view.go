@@ -17,6 +17,8 @@ const (
 	VimModeNormal VimMode = iota
 	VimModeVisual
 	VimModeInsert
+	// VimModeVisualLine is visual mode that selects whole lines
+	VimModeVisualLine
 )
 
 type SearchableTextView struct {
@@ -35,6 +37,9 @@ type SearchableTextView struct {
 	// visualAnchor is the end of the selection of visual mode that stays, as
 	// the text area does not tell which end the cursor is
 	visualAnchor int
+	// lineCursor is where the cursor is while whole lines are selected, as the
+	// text area has its own at the end of them
+	lineCursor int
 }
 
 func NewSearchableTextView(title string, appContext *AppContext) *SearchableTextView {
@@ -70,6 +75,10 @@ func NewSearchableTextView(title string, appContext *AppContext) *SearchableText
 
 	view.textArea.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		event = view.baseKeyInuptHandler(event)
+		if view.vimMode == VimModeVisualLine {
+			view.handleVisualLineKey(event)
+			return nil
+		}
 		event = view.normalModeInputHandler(event)
 		event = view.visualModeInputHandler(event)
 		if !view.readOnly {
@@ -119,6 +128,7 @@ func NewSearchableTextView(title string, appContext *AppContext) *SearchableText
 		AddItem(FormatSequenceOr(APP_KEY_BINDINGS.MoveTopSequence, FormatRune(APP_KEY_BINDINGS.MovePageTopRune)), "Move to top", nil).
 		AddRune(APP_KEY_BINDINGS.MovePageBottomRune, "Move to bottom").
 		AddRune(APP_KEY_BINDINGS.TextViewVisualMode, "Visual mode to select Text").
+		AddRune(APP_KEY_BINDINGS.TextViewVisualLine, "Visual mode to select whole lines").
 		AddRune(APP_KEY_BINDINGS.TextCopy, "Copy selected text in visual mode")
 
 	return view
@@ -370,6 +380,10 @@ func (inst *SearchableTextView) baseKeyInuptHandler(event *tcell.EventKey) *tcel
 		tcell.KeyEnter:
 		return nil
 	case APP_KEY_BINDINGS.Escape:
+		if inst.vimMode == VimModeVisualLine {
+			inst.leaveVisualLine(inst.lineCursor)
+			return nil
+		}
 		inst.vimMode = VimModeNormal
 		var _, _, end_pos = inst.textArea.GetSelection()
 		inst.textArea.Select(end_pos, end_pos)
@@ -412,6 +426,11 @@ func (inst *SearchableTextView) normalModeInputHandler(event *tcell.EventKey) *t
 	case APP_KEY_BINDINGS.TextViewVisualMode:
 		inst.vimMode = VimModeVisual
 		_, inst.visualAnchor, _ = inst.textArea.GetSelection()
+		return nil
+	case APP_KEY_BINDINGS.TextViewVisualLine:
+		// The cursor counts as at the start of a match that is selected
+		_, inst.visualAnchor, _ = inst.textArea.GetSelection()
+		inst.startVisualLine(inst.visualAnchor)
 		return nil
 	case APP_KEY_BINDINGS.TextViewInsertMode:
 		if !inst.readOnly {
@@ -498,6 +517,9 @@ func (inst *SearchableTextView) visualModeInputHandler(event *tcell.EventKey) *t
 	case APP_KEY_BINDINGS.TextViewVisualMode:
 		inst.vimMode = VimModeNormal
 		return nil
+	case APP_KEY_BINDINGS.TextViewVisualLine:
+		inst.startVisualLine(inst.cursorPos())
+		return nil
 	case APP_KEY_BINDINGS.TextCopy:
 		return tcell.NewEventKey(tcell.KeyCtrlQ, 0, 0)
 	case APP_KEY_BINDINGS.MoveUpRune:
@@ -536,6 +558,82 @@ func (inst *SearchableTextView) visualModeInputHandler(event *tcell.EventKey) *t
 		return tcell.NewEventKey(tcell.KeyLeft, 0, tcell.ModCtrl|tcell.ModShift)
 	}
 	return nil
+}
+
+// startVisualLine selects the whole lines from the anchor to the cursor
+func (inst *SearchableTextView) startVisualLine(cursor int) {
+	inst.vimMode = VimModeVisualLine
+	inst.lineCursor = cursor
+	inst.selectLines()
+}
+
+func (inst *SearchableTextView) selectLines() {
+	inst.textArea.Select(wholeLines(
+		inst.textArea.GetText(),
+		min(inst.visualAnchor, inst.lineCursor), max(inst.visualAnchor, inst.lineCursor),
+	))
+}
+
+func (inst *SearchableTextView) leaveVisualLine(cursor int) {
+	inst.vimMode = VimModeNormal
+	inst.textArea.Select(cursor, cursor)
+	inst.scrollToCursor()
+}
+
+// handleVisualLineKey handles the keys while whole lines are selected. The
+// moves are those of normal mode, from the cursor.
+func (inst *SearchableTextView) handleVisualLineKey(event *tcell.EventKey) {
+	if event == nil {
+		return
+	}
+
+	if event.Key() == tcell.KeyRune {
+		switch event.Rune() {
+		case APP_KEY_BINDINGS.TextViewVisualLine:
+			inst.leaveVisualLine(inst.lineCursor)
+			return
+		case APP_KEY_BINDINGS.TextViewVisualMode:
+			inst.vimMode = VimModeVisual
+			// The text area has its cursor at the end of what it selects
+			var start, end = min(inst.visualAnchor, inst.lineCursor), max(inst.visualAnchor, inst.lineCursor)
+			inst.textArea.Select(start, end)
+			inst.visualAnchor = start
+			inst.scrollToCursor()
+			return
+		case APP_KEY_BINDINGS.TextCopy:
+			inst.pressKey(tcell.KeyCtrlQ, tcell.ModNone, 1)
+			inst.leaveVisualLine(min(inst.visualAnchor, inst.lineCursor))
+			return
+		}
+	}
+	if !movesTextCursor(event) {
+		return
+	}
+
+	inst.vimMode = VimModeNormal
+	inst.textArea.Select(inst.lineCursor, inst.lineCursor)
+	if move := inst.normalModeInputHandler(event); move != nil {
+		inst.pressKey(move.Key(), move.Modifiers()&^tcell.ModShift, 1)
+	}
+	inst.startVisualLine(inst.cursorPos())
+}
+
+// movesTextCursor is whether the key only moves the cursor in normal mode
+func movesTextCursor(event *tcell.EventKey) bool {
+	var keys = APP_KEY_BINDINGS
+	if event.Key() == tcell.KeyRune {
+		return slices.Contains([]rune{
+			keys.MoveUpRune, keys.MoveDownRune, keys.MoveLeftRune, keys.MoveRightRune,
+			keys.MoveFirstColumn, keys.MoveLineStartRune, keys.MoveLineEndRune,
+			keys.MovePageTopRune, keys.MovePageBottomRune,
+			keys.TextViewWordRight, keys.TextViewWordLeft,
+		}, event.Rune())
+	}
+	return slices.Contains([]tcell.Key{
+		keys.TextViewPageUp, keys.TextViewPageDown, tcell.KeyCtrlF, tcell.KeyCtrlB,
+		tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight,
+		tcell.KeyHome, tcell.KeyEnd, tcell.KeyPgUp, tcell.KeyPgDn,
+	}, event.Key())
 }
 
 func (inst *SearchableTextView) insertModeInputHandler(event *tcell.EventKey) *tcell.EventKey {

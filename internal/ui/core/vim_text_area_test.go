@@ -222,6 +222,67 @@ func TestTextAreaVim__VisualMode(t *testing.T) {
 	})
 }
 
+func TestTextAreaVim__VisualLineMode(t *testing.T) {
+	var text = "one\n  two\nthree"
+	runVimCases(t, []vimCase{
+		{"d takes out the line", text, 1, "Vd", "  two\nthree", 2, VimModeNormal},
+		{"j takes in the next line", text, 1, "Vjd", "three", 0, VimModeNormal},
+		{"k takes in the line above", text, 7, "Vkd", "three", 0, VimModeNormal},
+		{"G takes in the last line", text, 6, "VGx", "one", 0, VimModeNormal},
+		{"gg takes in the first line", text, 6, "Vggd", "three", 0, VimModeNormal},
+		{"count", text, 0, "V2jd", "", 0, VimModeNormal},
+		{"moving in the line keeps it whole", text, 0, "Vld", "  two\nthree", 2, VimModeNormal},
+		{"c empties the lines", text, 1, "VjcX", "X\nthree", 1, VimModeInsert},
+		{"o swaps the ends", text, 6, "Vokd", "three", 0, VimModeNormal},
+		{"y and p put whole lines in", "one\ntwo", 1, "Vyp", "one\none\ntwo", 4, VimModeNormal},
+		{"y goes to the first line", text, 1, "Vjy", text, 1, VimModeNormal},
+		{"Esc leaves at the cursor", text, 1, "Vj<Esc>", text, 5, VimModeNormal},
+		{"V leaves", text, 1, "VjV", text, 5, VimModeNormal},
+		{"v changes to characters", text, 0, "Vlvd", "e\n  two\nthree", 0, VimModeNormal},
+		{"V changes to lines", text, 1, "vVd", "  two\nthree", 2, VimModeNormal},
+		{"V in insert mode types", "a", 0, "iV", "Va", 1, VimModeInsert},
+	})
+}
+
+func TestTextAreaVim__VisualLineYankCopiesAndShowsWholeLines(t *testing.T) {
+	var area, copied = newVimArea(t, "one\ntwo\nthree", 5)
+
+	pressVim(t, area, "V")
+	if got, _, _ := area.GetSelection(); got != "two\n" {
+		t.Errorf("selected %q, want the line", got)
+	}
+	pressVim(t, area, "y")
+
+	if got := copied.Calls(); len(got) != 1 || got[0] != "two\n" {
+		t.Errorf("copied %q, want the line", got)
+	}
+	if _, start, end := area.GetSelection(); start != end {
+		t.Errorf("selection %d-%d remains", start, end)
+	}
+}
+
+func TestTextAreaVim__VisualModeScrollsToItsCursor(t *testing.T) {
+	var area, _ = newVimArea(t, strings.Repeat("line\n", 40), 5*30)
+
+	pressVim(t, area, "Vgg")
+
+	if row, _ := area.GetOffset(); row != 0 {
+		t.Errorf("the first row shown is %d, want the top where the cursor is", row)
+	}
+}
+
+func TestTextAreaVim__VisualLineModeTakesTextSetWhileItIsOn(t *testing.T) {
+	var area, _ = newVimArea(t, "one\ntwo\nthree", 10)
+
+	pressVim(t, area, "V")
+	area.SetText("ab", false)
+	pressVim(t, area, "d")
+
+	if got := area.GetText(); got != "" {
+		t.Errorf("text = %q, want the line deleted", got)
+	}
+}
+
 func TestTextAreaVim__VisualYankCopiesTheSelection(t *testing.T) {
 	var area, copied = newVimArea(t, "abc def", 0)
 
@@ -271,6 +332,7 @@ func TestTextAreaVim__ModeIsShownOnTheBorderWhileFocused(t *testing.T) {
 		{"", true, ""},
 		{"i", true, "-- INSERT --"},
 		{"v", true, "-- VISUAL --"},
+		{"V", true, "-- VISUAL LINE --"},
 		{"i", false, ""},
 	}
 	for _, test := range tests {

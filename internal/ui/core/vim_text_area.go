@@ -27,7 +27,8 @@ type textAreaVim struct {
 	// gg
 	sequence []rune
 	// anchor and cursor are the ends of the selection of visual mode, which
-	// takes in the character under the cursor as vim's does
+	// takes in the character under the cursor as vim's does, or the lines of
+	// both when it selects whole lines
 	anchor, cursor int
 	register       vimRegister
 }
@@ -55,8 +56,9 @@ func (inst *textAreaVim) takeCount() int {
 }
 
 var vimModeLabels = map[VimMode]string{
-	VimModeInsert: "-- INSERT --",
-	VimModeVisual: "-- VISUAL --",
+	VimModeInsert:     "-- INSERT --",
+	VimModeVisual:     "-- VISUAL --",
+	VimModeVisualLine: "-- VISUAL LINE --",
 }
 
 // VimMode is the mode the text area is in
@@ -107,7 +109,7 @@ func (inst *TextArea) handleVimKey(event *tcell.EventKey, edit func(event *tcell
 	switch inst.vim.mode {
 	case VimModeInsert:
 		inst.handleInsertKey(event, edit)
-	case VimModeVisual:
+	case VimModeVisual, VimModeVisualLine:
 		inst.handleVisualKey(event, edit)
 	default:
 		inst.handleNormalKey(event, edit)
@@ -286,9 +288,9 @@ func (inst *TextArea) runNormalRune(r rune, count int, edit func(event *tcell.Ev
 		inst.Replace(start, start, "\n")
 		inst.moveCursor(start)
 		inst.setVimMode(VimModeInsert)
-	case keys.TextViewVisualMode:
+	case keys.TextViewVisualMode, keys.TextViewVisualLine:
 		vim.anchor, vim.cursor = pos, pos
-		inst.setVimMode(VimModeVisual)
+		inst.setVimMode(visualModeOf(r))
 		inst.showVisualSelection()
 	case keys.TextViewUndo:
 		repeatKey(edit, tcell.KeyCtrlZ, tcell.ModNone, count)
@@ -516,23 +518,38 @@ func (inst *TextArea) vimPaste(after bool, count int) {
 	inst.moveCursor(at + len(paste) - size)
 }
 
+// visualModeOf is the visual mode the key selects in
+func visualModeOf(r rune) VimMode {
+	if r == APP_KEY_BINDINGS.TextViewVisualLine {
+		return VimModeVisualLine
+	}
+	return VimModeVisual
+}
+
 // showVisualSelection selects from the anchor to the cursor, taking in the
-// character at whichever end is last
+// character at whichever end is last, or the whole of the lines
 func (inst *TextArea) showVisualSelection() {
-	var text = inst.GetText()
-	var start, end = inst.visualRange(text)
+	// The text area has its cursor at the end of what is selected, so it is
+	// scrolled to the cursor of the selection before
+	inst.moveCursor(inst.vim.cursor)
+	var start, end = inst.visualRange(inst.GetText())
 	inst.Select(start, end)
-	scrollTextAreaToCursor(inst.syntaxTextArea.TextArea)
 }
 
 func (inst *TextArea) visualRange(text string) (int, int) {
 	var start, end = min(inst.vim.anchor, inst.vim.cursor), max(inst.vim.anchor, inst.vim.cursor)
+	if inst.vim.mode == VimModeVisualLine {
+		return wholeLines(text, start, end)
+	}
 	return start, nextRunePos(text, end)
 }
 
 func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tcell.EventKey)) {
 	var vim = &inst.vim
 	var keys = APP_KEY_BINDINGS
+	// The text can have been set since the last key
+	var length = inst.GetTextLength()
+	vim.anchor, vim.cursor = min(vim.anchor, length), min(vim.cursor, length)
 
 	var leave = func() {
 		inst.setVimMode(VimModeNormal)
@@ -581,7 +598,13 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 
 	var text = inst.GetText()
 	switch r {
-	case keys.TextViewVisualMode:
+	case keys.TextViewVisualMode, keys.TextViewVisualLine:
+		// The key of the other visual mode keeps what is selected
+		if mode := visualModeOf(r); mode != vim.mode {
+			inst.setVimMode(mode)
+			inst.showVisualSelection()
+			return
+		}
 		leave()
 	case 'o':
 		vim.anchor, vim.cursor = vim.cursor, vim.anchor
@@ -589,7 +612,13 @@ func (inst *TextArea) handleVisualKey(event *tcell.EventKey, edit func(event *tc
 	case keys.TextCopy, 'd', 'x', 'c', 's':
 		var start, end = inst.visualRange(text)
 		var operator = map[rune]rune{keys.TextCopy: 'y', 'd': 'd', 'x': 'd', 'c': 'c', 's': 'c'}[r]
+		var linewise = vim.mode == VimModeVisualLine
 		inst.setVimMode(VimModeNormal)
+		if linewise {
+			inst.moveCursor(min(vim.anchor, vim.cursor))
+			inst.applyLinewise(operator, lineNumber(text, vim.anchor), lineNumber(text, vim.cursor))
+			return
+		}
 		inst.applyCharwise(operator, start, end)
 	default:
 		inst.moveVisual(r, edit)

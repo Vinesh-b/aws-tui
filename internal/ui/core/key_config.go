@@ -33,7 +33,7 @@ var keyBindingConflictGroups = [][]string{
 		"help", "find", "nextSearch", "prevSearch", "moveUp", "moveDown",
 		"moveLeft", "moveRight", "moveFirstColumn", "moveLineStart", "moveLineEnd", "moveTop",
 		"moveBottom", "textCopy", "textViewWordRight", "textViewWordLeft",
-		"textViewUndo", "textViewVisualMode", "textViewInsertMode",
+		"textViewUndo", "textViewVisualMode", "textViewVisualLine", "textViewInsertMode",
 		"commandLine",
 	},
 	{"viewFocusUp", "viewFocusDown", "viewFocusLeft", "viewFocusRight"},
@@ -124,6 +124,7 @@ func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
 		"textViewUndo":       {rune: &bindings.TextViewUndo},
 		"textViewRedo":       {key: &bindings.TextViewRedo},
 		"textViewVisualMode": {rune: &bindings.TextViewVisualMode},
+		"textViewVisualLine": {rune: &bindings.TextViewVisualLine},
 		"textViewInsertMode": {rune: &bindings.TextViewInsertMode},
 
 		"moveTopSequence":     {seq: &bindings.MoveTopSequence},
