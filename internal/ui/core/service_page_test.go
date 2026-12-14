@@ -130,3 +130,27 @@ func TestServicePageView__LastOfTheMessagesInARowIsShown(t *testing.T) {
 		}
 	}
 }
+
+func TestServicePageView__TheRunKeyDoesNothingWhileAMessageIsShown(t *testing.T) {
+	var appCtx = newTestAppContext()
+	var page = NewServicePageView(appCtx)
+	var view = tview.NewBox()
+	page.MainPage.AddItem(view, 0, 1, true)
+	var runs = 0
+	page.SetRunFunc(func() { runs++ })
+	var press = func() {
+		page.InputHandler()(tcell.NewEventKey(APP_KEY_BINDINGS.RunQuery, 0, tcell.ModNone), func(tview.Primitive) {})
+	}
+
+	appCtx.App.SetRoot(page, true).SetFocus(view)
+	press()
+	if runs != 1 {
+		t.Fatalf("runs = %d, want 1", runs)
+	}
+
+	page.Confirm("Delete", "Delete it?", "Delete", func() {})
+	press()
+	if runs != 1 {
+		t.Errorf("runs = %d, want none while there is something to confirm", runs)
+	}
+}

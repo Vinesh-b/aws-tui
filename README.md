@@ -43,6 +43,7 @@ The keys follow Vim where they can. `?` lists the keys of the selected pane, and
 | `Alt+h` `Alt+j` `Alt+k` `Alt+l` | Move the split between two panes | `viewResizeModKey` + the move keys |
 | `Alt+0` | Put the splits back | `viewResizeReset` |
 | `Alt+x` | Swap the places of two panes | `viewSwap` |
+| `Ctrl+G` | Run the query from anywhere on the Athena and Logs Insights pages, also while typing it | `runQuery` |
 | `Esc` | Hide a floating view, such as a menu or a search | `escape` |
 | `?` | Show the keys of the selected pane | `help` |
 | `1`–`9` | Go to a tab, in views with tabs | — |
@@ -67,7 +68,7 @@ Going back and forward works like the history of a browser, and also across serv
 | `q` | Query the table, such as a DynamoDB table, or the marked log groups with Insights | `tableQuery` |
 | `s` | Scan the DynamoDB table | `tableScan` |
 | `m` | Mark a log group to query with Insights | `mark` |
-| `x`, `dd` | Unmark a log group, delete a saved query, or delete a DynamoDB item once it is confirmed | `removeItem`, `removeItemSequence` |
+| `x`, `dd` | Unmark a log group, delete a saved query, or delete a DynamoDB item. Athena queries and DynamoDB items are only deleted once it is confirmed. | `removeItem`, `removeItemSequence` |
 
 Tables that load their rows a page at a time, such as log events or S3 objects, load the next page when the cursor moves down from the last row (with `j`, Down, PgDn or `G`). The cursor stays where it was, so moving down again goes on into the new rows.
 

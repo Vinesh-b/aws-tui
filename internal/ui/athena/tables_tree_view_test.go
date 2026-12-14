@@ -3,6 +3,7 @@ package athena
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"aws-tui/internal/safetest"
@@ -203,5 +204,89 @@ func TestTablesTree__CopiesTheNameOfTheTableOrColumn(t *testing.T) {
 
 	if got := copied.Calls(); !slices.Equal(got, []string{"customers", "id"}) {
 		t.Errorf("copied = %q, want the names without the types", got)
+	}
+}
+
+func TestTablesTree__EnterOnAColumnAddsItsNameToTheQuery(t *testing.T) {
+	var tests = []struct {
+		name   string
+		column string
+		want   string
+	}{
+		{"plain name", "id", "SELECT id"},
+		{"name that needs quotes", "order day", `SELECT "order day"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var api = athenafake.New(sourceOptions(athenafake.WithTable("AwsDataCatalog", "default", types.TableMetadata{
+				Name: aws.String("events"), Columns: []types.Column{column(tt.column, "string")},
+			}))...)
+			var view, _ = showQueryPage(t, api)
+			var app = view.serviceCtx.App
+			awaitTables(t, view, "events")
+			uitest.OnUI(t, app, func() {
+				view.QueryView.queryTextArea.SetText("SELECT ", true)
+				app.SetFocus(view.QueryView.TablesView)
+			})
+			pressSpace(t, view)
+			awaitShown(t, view, "▾ events", tt.column+"  string")
+
+			uitest.PressRune(t, app, 'j')
+			uitest.PressKey(t, app, tcell.KeyEnter)
+
+			assertQuery(t, view, tt.want)
+			uitest.OnUI(t, app, func() {
+				if !view.QueryView.queryTextArea.HasFocus() {
+					t.Error("the query does not have the focus")
+				}
+			})
+		})
+	}
+}
+
+func TestTablesTree__ASelectedRowThatIsCutOffIsShownInFull(t *testing.T) {
+	const longType = "struct<sku:string,quantity:int,discounts:array<string>>"
+	var api = athenafake.New(sourceOptions(athenafake.WithTable("AwsDataCatalog", "default", types.TableMetadata{
+		Name: aws.String("events"), Columns: []types.Column{column("id", "int"), column("item", longType)},
+	}))...)
+	var view, screen = showQueryPage(t, api)
+	var app = view.serviceCtx.App
+	uitest.OnUI(t, app, func() { screen.SetSize(130, 40) })
+	awaitTables(t, view, "events")
+	uitest.OnUI(t, app, func() { app.SetFocus(view.QueryView.TablesView) })
+	pressSpace(t, view)
+	awaitShown(t, view, "▾ events", "id  int", "item  "+longType)
+
+	var shown = func() string {
+		var text string
+		app.Draw()
+		uitest.OnUI(t, app, func() {
+			var x, y, width, height = view.QueryView.TablesView.fullRow.GetRect()
+			for row := y; row < y+height; row++ {
+				for col := x; col < x+width; col++ {
+					var r, _, _, _ = screen.GetContent(col, row)
+					text += string(r)
+				}
+			}
+		})
+		return strings.TrimSpace(text)
+	}
+
+	if got := shown(); got != "" {
+		t.Errorf("shown below the tree = %q, want nothing for a table that fits", got)
+	}
+	uitest.PressRune(t, app, core.APP_KEY_BINDINGS.MovePageBottomRune)
+	if got := shown(); got != "item  "+longType {
+		t.Errorf("shown below the tree = %q, want the column with its whole type", got)
+	}
+	uitest.OnUI(t, app, func() { app.SetFocus(view.QueryView.queryTextArea) })
+	if got := shown(); got != "" {
+		t.Errorf("shown below the tree = %q, want nothing without the focus", got)
+	}
+	uitest.OnUI(t, app, func() { app.SetFocus(view.QueryView.TablesView) })
+	uitest.PressRune(t, app, 'k')
+	if got := shown(); got != "" {
+		t.Errorf("shown below the tree = %q, want nothing for a column that fits", got)
 	}
 }

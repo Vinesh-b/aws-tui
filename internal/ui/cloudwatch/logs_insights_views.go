@@ -99,6 +99,7 @@ func NewLogsInsightsPageView(
 
 func (inst *LogsInsightsPageView) initInputCapture() {
 	inst.QueryView.RunButton.SetSelectedFunc(func() { inst.RunQuery() })
+	inst.SetRunFunc(inst.RunQuery)
 	inst.QueryView.StopButton.SetSelectedFunc(func() { inst.ResultsTable.StopQuery() })
 }
 

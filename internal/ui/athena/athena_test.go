@@ -326,7 +326,11 @@ func TestQueryPage__TheRecordIsTheWholeRowWhicheverColumnIsSelected(t *testing.T
 	uitest.OnUI(t, app, func() { view.ResultsTable.Select(2, 1) })
 
 	uitest.OnUI(t, app, func() {
-		var want = "{\n  \"id\": \"2\",\n  \"id (2)\": \"8\",\n  \"name\": null\n}"
+		if got := view.RecordView.GetTitle(); got != "Record" {
+			t.Errorf("title = %q, want Record", got)
+		}
+		// In the order of the columns
+		var want = "{\n  \"id\": \"2\",\n  \"name\": null,\n  \"id (2)\": \"8\"\n}"
 		if got := view.RecordView.GetText(); got != want {
 			t.Errorf("record = %s, want %s", got, want)
 		}

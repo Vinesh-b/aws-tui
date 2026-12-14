@@ -1,6 +1,8 @@
 package athena
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -33,10 +35,51 @@ type queryRun struct {
 	nextToken string
 }
 
+// nullText is what a value that is not set is shown as
+const nullText = "NULL"
+
+// resultRecord is a row of the results. It is written as JSON with its columns
+// in the order of the query, which a map would not keep.
+type resultRecord struct {
+	keys   []string
+	values []*string
+}
+
+// placeholder tells a value that is not set from one that is empty text
+func (inst resultRecord) placeholder(column int) string {
+	if column < len(inst.values) && inst.values[column] == nil {
+		return nullText
+	}
+	return ""
+}
+
+func (inst resultRecord) MarshalJSON() ([]byte, error) {
+	var text bytes.Buffer
+	text.WriteByte('{')
+	for idx, key := range inst.keys {
+		if idx > 0 {
+			text.WriteByte(',')
+		}
+		var name, err = json.Marshal(key)
+		if err != nil {
+			return nil, err
+		}
+		var value []byte
+		if value, err = json.Marshal(inst.values[idx]); err != nil {
+			return nil, err
+		}
+		text.Write(name)
+		text.WriteByte(':')
+		text.Write(value)
+	}
+	text.WriteByte('}')
+	return text.Bytes(), nil
+}
+
 // QueryResultsTable runs a query and shows its results, whose columns are
 // those of the query
 type QueryResultsTable struct {
-	*core.SelectableTable[map[string]any]
+	*core.SelectableTable[resultRecord]
 	table        *tview.Table
 	columns      []string
 	run          *queryRun
@@ -46,7 +89,7 @@ type QueryResultsTable struct {
 }
 
 func NewQueryResultsTable(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *QueryResultsTable {
-	var selectableTable = core.NewSelectableTable[map[string]any]("Query Results", nil, serviceCtx.AppContext)
+	var selectableTable = core.NewSelectableTable[resultRecord]("Query Results", nil, serviceCtx.AppContext)
 
 	var view = &QueryResultsTable{
 		SelectableTable: selectableTable,
@@ -56,6 +99,7 @@ func NewQueryResultsTable(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Qu
 	}
 
 	view.HighlightSearch = true
+	view.SetPlaceholderFunc(resultRecord.placeholder)
 	view.SetLoadMoreFunc(view.loadMore)
 	view.table.SetFixed(1, 0)
 	view.showResults(nil, nil)
@@ -99,19 +143,16 @@ func recordKeys(columns []string) []string {
 
 // tableRows are the rows as they are shown, which have a cell for each column,
 // and their records
-func (inst *QueryResultsTable) tableRows(rows [][]*string) ([]core.TableRow, []map[string]any) {
+func (inst *QueryResultsTable) tableRows(rows [][]*string) ([]core.TableRow, []resultRecord) {
 	var keys = recordKeys(inst.columns)
 	var texts = make([]core.TableRow, 0, len(rows))
-	var records = make([]map[string]any, 0, len(rows))
+	var records = make([]resultRecord, 0, len(rows))
 	for _, values := range rows {
 		var text = make(core.TableRow, len(keys))
-		var record = make(map[string]any, len(keys))
-		for colIdx, key := range keys {
-			record[key] = nil
-			if colIdx < len(values) && values[colIdx] != nil {
-				text[colIdx] = *values[colIdx]
-				record[key] = *values[colIdx]
-			}
+		var record = resultRecord{keys: keys, values: make([]*string, len(keys))}
+		copy(record.values, values)
+		for colIdx, value := range record.values {
+			text[colIdx] = aws.ToString(value)
 		}
 		texts = append(texts, text)
 		records = append(records, record)

@@ -38,6 +38,7 @@ func TestApplyKeyBindingOverrides__SkipsWhatCannotBeUsed(t *testing.T) {
 		"table conflict":    {"reset", "y", `already used by "textCopy"`},
 		"removed binding":   {"saveTable", "d", "unknown key binding"},
 		"focus conflict":    {"viewFocusUp", "Ctrl+J", `already used by "viewFocusDown"`},
+		"run key clash":     {"runQuery", "Ctrl+J", `already used by "viewFocusDown"`},
 		"text view clash":   {"textViewWordLeft", "w", `already used by "textViewWordRight"`},
 		"one key sequence":  {"moveTopSequence", "g", "not a sequence"},
 		"space in sequence": {"moveTopSequence", "g g", "not a sequence"},

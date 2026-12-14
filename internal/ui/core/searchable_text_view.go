@@ -117,6 +117,13 @@ func NewSearchableTextView(title string, appContext *AppContext) *SearchableText
 	return view
 }
 
+// Rename changes the title, also the one the matches of a search are added to,
+// which SetTitle does not
+func (inst *SearchableTextView) Rename(title string) {
+	inst.title = title
+	inst.SetTitle(title)
+}
+
 func countRune(s string, r rune, limit int) int {
 	var count = 0
 	for _, c := range s {

@@ -60,6 +60,7 @@ type KeyBindings struct {
 	Escape             tcell.Key
 	ToggleServicesMenu tcell.Key
 	ToggleServicePages tcell.Key
+	RunQuery           tcell.Key
 	Reset              rune
 	ClearTable         tcell.Key
 	Done               tcell.Key
@@ -125,6 +126,7 @@ var APP_KEY_BINDINGS = KeyBindings{
 	Escape:             tcell.KeyESC,
 	ToggleServicesMenu: tcell.KeyCtrlSpace,
 	ToggleServicePages: tcell.KeyCtrlP,
+	RunQuery:           tcell.KeyCtrlG,
 	Reset:              'r',
 	ClearTable:         tcell.KeyCtrlX,
 	Done:               tcell.KeyEnter,

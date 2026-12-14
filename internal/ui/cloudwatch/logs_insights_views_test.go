@@ -365,3 +365,29 @@ func currentInsightsRange(view *InsightsQueryInputView) string {
 	var _, text = view.rangeDropDown.GetCurrentOption()
 	return text
 }
+
+// The query is run from where it is typed, without leaving insert mode first
+func TestInsightsPageView__TheRunKeyRunsTheQueryWhileItIsTyped(t *testing.T) {
+	var api = cloudwatchfake.New(cloudwatchfake.WithInsightsResults(
+		[]awsapi.InsightsQueryResults{completeWith(resultRow("@message", "hello"))}...,
+	))
+	var view = newInsightsPageView(t, api)
+	var app = view.serviceCtx.App
+	uitest.OnUI(t, app, func() {
+		app.SetRoot(view, true)
+		view.SelectedGroupsTable.marks.Add("/aws/lambda/orders")
+		view.TabView.SwitchToTab(InsightsTabQuery)
+		view.QueryView.queryTextArea.SetText("fields @message | limit ", true)
+		app.SetFocus(view.QueryView.queryTextArea)
+	})
+	for _, r := range string(core.APP_KEY_BINDINGS.TextViewInsertMode) + "5" {
+		uitest.PressKeyEvent(t, app, tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone))
+	}
+
+	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.RunQuery)
+
+	uitest.Eventually(t, app, func() bool { return view.ResultsTable.GetCellText(1, 0) == "hello" })
+	if got := api.Queries(); len(got) != 1 || got[0] != "fields @message | limit 5" {
+		t.Errorf("queries = %q, want the one typed", got)
+	}
+}

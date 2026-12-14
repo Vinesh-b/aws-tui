@@ -35,7 +35,7 @@ func NewQueryPageView(
 	serviceCtx *core.ServiceContext[awsapi.AthenaApi],
 ) *QueryPageView {
 	var recordView = core.CreateJsonTableDataView(serviceCtx.AppContext, resultsTable, recordCol)
-	recordView.SetTitle("Record")
+	recordView.Rename("Record")
 	recordView.SetJsonHighlighting(true)
 
 	var tabView = core.NewTabViewHorizontal(serviceCtx.AppContext).
@@ -72,11 +72,13 @@ func NewQueryPageView(
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
 	}
 	queryView.SetErrorMessageCallback(errorHandler)
+	queryView.SavedTable.SetConfirmFunc(serviceView.Confirm)
 	resultsTable.ErrorMessageCallback = errorHandler
 	recordView.ErrorMessageCallback = errorHandler
 
 	queryView.SetResultColumnsFunc(resultsTable.Columns)
 	queryView.RunButton.SetSelectedFunc(view.RunQuery)
+	view.SetRunFunc(view.RunQuery)
 	queryView.StopButton.SetSelectedFunc(resultsTable.StopQuery)
 
 	return view

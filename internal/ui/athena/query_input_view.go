@@ -62,7 +62,7 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 		OutputView:    NewPickerView("Output bucket ", workGroupOutput, appCtx),
 		TablesView:    NewTablesTreeView(columns, serviceCtx),
 		SavedTable:    NewSavedQueriesTable(appCtx),
-		RunButton:     core.NewButton("Run", appCtx.Theme),
+		RunButton:     core.NewButton("Run ("+core.FormatKey(core.APP_KEY_BINDINGS.RunQuery)+")", appCtx.Theme),
 		StopButton:    core.NewButton("Stop", appCtx.Theme),
 		queryTextArea: core.NewTextArea("Query", appCtx),
 		nameInput:     core.NewInputField(appCtx.Theme),
@@ -121,6 +121,7 @@ func NewQueryInputView(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Query
 	})
 	view.TablesView.SetResetFunc(view.RefreshSources)
 	view.TablesView.SetTableSelectedFunc(view.addTable)
+	view.TablesView.SetColumnSelectedFunc(view.addColumn)
 	view.TablesView.SetLoadedFunc(func(catalog string, database string, names []string) {
 		view.tables = names
 		view.columns.Reset(catalog, database, names)
@@ -278,14 +279,32 @@ func (inst *QueryInputView) loadDatabases(catalog string) {
 // addTable puts the name of the table in at the cursor, or a query to look at
 // the table if there is no query yet, and moves to the query
 func (inst *QueryInputView) addTable(name string) {
-	var identifier = `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 	if strings.TrimSpace(inst.queryTextArea.GetText()) == "" {
-		inst.queryTextArea.SetText("SELECT *\nFROM "+identifier+"\nLIMIT 100", true)
-	} else {
-		var _, _, cursor = inst.queryTextArea.GetSelection()
-		inst.queryTextArea.Replace(cursor, cursor, identifier)
+		inst.queryTextArea.SetText("SELECT *\nFROM "+quoteName(name)+"\nLIMIT 100", true)
+		inst.serviceCtx.App.SetFocus(inst.queryTextArea)
+		return
 	}
+	inst.insert(quoteName(name))
+}
+
+// addColumn puts the name of the column in at the cursor, in quotes only if it
+// needs them, as it is suggested while typing, and moves to the query
+func (inst *QueryInputView) addColumn(name string) {
+	if !isPlainName(name) {
+		name = quoteName(name)
+	}
+	inst.insert(name)
+}
+
+// insert puts the text in at the cursor, and moves to the query
+func (inst *QueryInputView) insert(text string) {
+	var _, _, cursor = inst.queryTextArea.GetSelection()
+	inst.queryTextArea.Replace(cursor, cursor, text)
 	inst.serviceCtx.App.SetFocus(inst.queryTextArea)
+}
+
+func quoteName(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
 
 // GenerateQuery is the query as it is entered, which is empty with an error if

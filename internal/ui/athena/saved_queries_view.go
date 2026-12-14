@@ -1,6 +1,7 @@
 package athena
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -15,6 +16,8 @@ import (
 type SavedQueriesTable struct {
 	*core.SelectableTable[settings.AthenaQuery]
 	queries settings.AthenaQueries
+	// confirm asks before doing what can't be undone
+	confirm func(title string, message string, confirmLabel string, action func())
 	appCtx  *core.AppContext
 }
 
@@ -23,7 +26,8 @@ func NewSavedQueriesTable(appCtx *core.AppContext) *SavedQueriesTable {
 		SelectableTable: core.NewSelectableTable[settings.AthenaQuery](
 			"Saved Queries", core.TableRow{"Name"}, appCtx,
 		).SetColumnExpansion(0, 1).SetFilterColumns(0),
-		appCtx: appCtx,
+		confirm: func(title string, message string, confirmLabel string, action func()) { action() },
+		appCtx:  appCtx,
 	}
 
 	if path := appCtx.AthenaQueriesPath; path != "" {
@@ -49,6 +53,13 @@ func NewSavedQueriesTable(appCtx *core.AppContext) *SavedQueriesTable {
 	table.showQueries()
 
 	return table
+}
+
+// SetConfirmFunc sets what asks before a query is deleted or replaced
+func (inst *SavedQueriesTable) SetConfirmFunc(
+	confirm func(title string, message string, confirmLabel string, action func()),
+) {
+	inst.confirm = confirm
 }
 
 func (inst *SavedQueriesTable) showQueries() {
@@ -81,8 +92,22 @@ func (inst *SavedQueriesTable) persist() {
 	}
 }
 
-// Save keeps the query, replacing the one that has its name
+// Save keeps the query. If there is one that has its name, it is replaced once
+// that is confirmed.
 func (inst *SavedQueriesTable) Save(query settings.AthenaQuery) {
+	var idx = slices.IndexFunc(inst.queries.Saved, func(q settings.AthenaQuery) bool { return q.Name == query.Name })
+	if idx < 0 || inst.queries.Saved[idx] == query {
+		inst.store(query)
+		return
+	}
+	inst.confirm(
+		"Replace Query", fmt.Sprintf("Replace the saved query %q?", query.Name), "Replace",
+		func() { inst.store(query) },
+	)
+}
+
+// store keeps the query, in place of the one that has its name
+func (inst *SavedQueriesTable) store(query settings.AthenaQuery) {
 	var idx = slices.IndexFunc(inst.queries.Saved, func(q settings.AthenaQuery) bool { return q.Name == query.Name })
 	if idx >= 0 {
 		inst.queries.Saved[idx] = query
@@ -95,18 +120,19 @@ func (inst *SavedQueriesTable) Save(query settings.AthenaQuery) {
 	inst.showQueries()
 }
 
-// deleteSelected forgets the query of the selected row, which is found by its
-// name as the rows can be sorted and filtered
+// deleteSelected forgets the query of the selected row once that is confirmed.
+// It is found by its name, as the rows can be sorted and filtered.
 func (inst *SavedQueriesTable) deleteSelected() {
 	var row, _ = inst.GetTable().GetSelection()
 	if row < 1 {
 		return
 	}
 	var name = inst.GetPrivateData(row, 0).Name
-	inst.queries.Saved = slices.DeleteFunc(inst.queries.Saved, func(q settings.AthenaQuery) bool { return q.Name == name })
-
-	inst.persist()
-	inst.showQueries()
+	inst.confirm("Delete Query", fmt.Sprintf("Delete the saved query %q?", name), "Delete", func() {
+		inst.queries.Saved = slices.DeleteFunc(inst.queries.Saved, func(q settings.AthenaQuery) bool { return q.Name == name })
+		inst.persist()
+		inst.showQueries()
+	})
 }
 
 // Last is the query that was run last, which is empty if there is none

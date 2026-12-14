@@ -285,6 +285,8 @@ func CreateJsonTableDataView[T any, U any](
 			}
 		case map[string]any:
 			anyJson = pd
+		case json.Marshaler:
+			anyJson = pd
 		default:
 			var text = fmt.Sprintf("%v", privateData)
 			expandedView.SetText(text, false)

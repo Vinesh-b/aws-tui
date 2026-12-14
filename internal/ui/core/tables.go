@@ -103,6 +103,7 @@ type SelectableTable[T any] struct {
 	sortDir              sortDirection
 	privateColumn        int
 	rowColourFunc        func(row TableRow, private T) (tcell.Color, bool)
+	placeholderFunc      func(private T, column int) string
 	searchPositions      []CellPosition
 	currentSearchIdx     int
 	HelpView             *FloatingHelpView
@@ -364,6 +365,11 @@ func (inst *SelectableTable[T]) drawRow(idx int) {
 			ref = row.private
 		}
 		var cell = NewTableCell[T](text, ref)
+		if text == "" && inst.placeholderFunc != nil && row.private != nil {
+			// The attributes stay when a search changes the colour
+			cell.SetText(inst.placeholderFunc(*row.private, col)).
+				SetAttributes(tcell.AttrDim | tcell.AttrItalic)
+		}
 		if coloured {
 			cell.SetTextColor(rowColour)
 		}
@@ -412,6 +418,16 @@ func (inst *SelectableTable[T]) SetRowColourFunc(
 	colourFunc func(row TableRow, private T) (tcell.Color, bool),
 ) *SelectableTable[T] {
 	inst.rowColourFunc = colourFunc
+	return inst
+}
+
+// SetPlaceholderFunc sets what is shown, dimmed, in the empty cells of a row,
+// such as NULL for a value that is not set, which is nothing for "". It is only
+// shown: the cell is still empty when it is sorted, copied or saved.
+func (inst *SelectableTable[T]) SetPlaceholderFunc(
+	placeholder func(private T, column int) string,
+) *SelectableTable[T] {
+	inst.placeholderFunc = placeholder
 	return inst
 }
 

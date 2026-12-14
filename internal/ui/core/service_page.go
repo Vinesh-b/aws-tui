@@ -132,6 +132,51 @@ func (inst *ServicePageView) DisplayMessage(messageType MessagePromptType, text 
 	})
 }
 
+const confirmPageName = "CONFIRM"
+
+// Confirm asks over the page before doing the action, which is done if it is
+// confirmed. The focus then goes back to where it was. It is only called on
+// the UI goroutine.
+func (inst *ServicePageView) Confirm(title string, message string, confirmLabel string, action func()) {
+	var app = inst.appCtx.App
+	var lastFocus = app.GetFocus()
+	var view = NewFloatingConfirmView(inst.appCtx, title, confirmLabel)
+	var hide = func() {
+		inst.Pages.RemovePage(confirmPageName)
+		app.SetFocus(lastFocus)
+	}
+
+	view.Input.SetMessage(message)
+	view.Input.SetOnCancelFunc(hide)
+	view.Input.SetOnConfirmFunc(func() {
+		hide()
+		action()
+	})
+	view.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == APP_KEY_BINDINGS.Escape {
+			hide()
+			return nil
+		}
+		return event
+	})
+
+	inst.Pages.AddPage(confirmPageName, view, true, true)
+	view.OnShow()
+	app.SetFocus(view.GetLastFocusedView())
+}
+
+// SetRunFunc sets what the key that runs a query does, wherever the focus is on
+// the page, but not while a message is shown over it
+func (inst *ServicePageView) SetRunFunc(run func()) {
+	inst.Pages.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == APP_KEY_BINDINGS.RunQuery && inst.MainPage.HasFocus() {
+			run()
+			return nil
+		}
+		return event
+	})
+}
+
 func (inst *ServicePageView) GetLastFocusedView() tview.Primitive {
 	return inst.viewNavigation.GetLastFocusedView()
 }

@@ -11,6 +11,8 @@ import (
 	"aws-tui/internal/ui/athena/athenafake"
 	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/uitest"
+
+	"github.com/gdamore/tcell/v2"
 )
 
 // showQueryPageWithFile is showQueryPage with the queries kept in the file
@@ -33,6 +35,14 @@ func saveQuery(t *testing.T, view *QueryPageView, name string, query string) {
 	})
 }
 
+// confirm moves from the cancel button, which has the focus first, to the
+// other one and presses it
+func confirm(t *testing.T, view *QueryPageView) {
+	t.Helper()
+	uitest.PressKey(t, view.serviceCtx.App, core.APP_KEY_BINDINGS.ViewFocusRight)
+	uitest.PressKey(t, view.serviceCtx.App, tcell.KeyEnter)
+}
+
 func keptQueries(t *testing.T, path string) settings.AthenaQueries {
 	t.Helper()
 	var kept, err = settings.LoadAthenaQueries(path)
@@ -51,6 +61,7 @@ func TestSavedQueries__AreKeptByNameWithWhereTheyRun(t *testing.T) {
 	saveQuery(t, view, "a", "SELECT 2")
 	pick(t, view, view.QueryView.DatabaseView, "sales")
 	saveQuery(t, view, "z", " SELECT 3\n")
+	confirm(t, view)
 
 	uitest.OnUI(t, view.serviceCtx.App, func() {
 		uitest.AssertTableRows(t, view.QueryView.SavedTable, []core.TableRow{{"Name"}, {"a"}, {"z"}})
@@ -132,6 +143,7 @@ func TestSavedQueries__DeletingForgetsTheSelectedOneWhenSorted(t *testing.T) {
 		table.Select(1, 0)
 		uitest.PressTableRune(table, core.APP_KEY_BINDINGS.RemoveItem)
 	})
+	confirm(t, view)
 
 	var names []string
 	for _, query := range keptQueries(t, path).Saved {
@@ -157,4 +169,47 @@ func TestSavedQueries__TheLastQueryRunComesBackNextTime(t *testing.T) {
 
 	awaitTables(t, next, "stock")
 	assertQuery(t, next, "SELECT * FROM stock")
+}
+
+func TestSavedQueries__AreNotReplacedOrDeletedUntilConfirmed(t *testing.T) {
+	var path = filepath.Join(t.TempDir(), "athena-queries.json")
+	var view = showQueryPageWithFile(t, path)
+	var app = view.serviceCtx.App
+	awaitTables(t, view, "events")
+	saveQuery(t, view, "mine", "SELECT 1")
+	// Saving it as it is replaces nothing, so it isn't asked
+	saveQuery(t, view, "mine", "SELECT 1")
+	uitest.OnUI(t, app, func() {
+		app.SetFocus(view.QueryView.SavedTable)
+		if !view.MainPage.HasFocus() {
+			t.Error("asked to replace a query with itself")
+		}
+	})
+	var want = keptQueries(t, path).Saved
+
+	var tests = []struct {
+		name   string
+		action func()
+		cancel tcell.Key
+	}{
+		{"replace, with the button", view.QueryView.SaveQuery, tcell.KeyEnter},
+		{"replace, with escape", view.QueryView.SaveQuery, core.APP_KEY_BINDINGS.Escape},
+		{"delete", view.QueryView.SavedTable.deleteSelected, tcell.KeyEnter},
+	}
+	for _, tt := range tests {
+		uitest.OnUI(t, app, func() {
+			view.QueryView.queryTextArea.SetText("SELECT 2", false)
+			tt.action()
+		})
+		uitest.PressKey(t, app, tt.cancel)
+
+		if got := keptQueries(t, path).Saved; !slices.Equal(got, want) {
+			t.Errorf("%s: kept = %+v, want %+v", tt.name, got, want)
+		}
+		uitest.OnUI(t, app, func() {
+			if !view.QueryView.SavedTable.HasFocus() {
+				t.Errorf("%s: the focus did not go back to the saved queries", tt.name)
+			}
+		})
+	}
 }

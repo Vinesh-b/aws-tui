@@ -38,6 +38,20 @@ var keyBindingConflictGroups = [][]string{
 	},
 	{"viewFocusUp", "viewFocusDown", "viewFocusLeft", "viewFocusRight"},
 	{"historyBack", "historyForward"},
+	// The run key is taken before the views of its page get theirs. It is in a
+	// group with each, as they may share their keys with one another.
+	{"runQuery", "escape"},
+	{"runQuery", "done"},
+	{"runQuery", "toggleServicesMenu"},
+	{"runQuery", "toggleServicePages"},
+	{"runQuery", "clearTable"},
+	{"runQuery", "viewFocusUp"},
+	{"runQuery", "viewFocusDown"},
+	{"runQuery", "viewFocusLeft"},
+	{"runQuery", "viewFocusRight"},
+	{"runQuery", "textViewPageUp"},
+	{"runQuery", "textViewPageDown"},
+	{"runQuery", "textViewRedo"},
 }
 
 func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
@@ -47,6 +61,7 @@ func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
 		"escape":             {key: &bindings.Escape},
 		"toggleServicesMenu": {key: &bindings.ToggleServicesMenu},
 		"toggleServicePages": {key: &bindings.ToggleServicePages},
+		"runQuery":           {key: &bindings.RunQuery},
 		"reset":              {rune: &bindings.Reset},
 		"clearTable":         {key: &bindings.ClearTable},
 		"done":               {key: &bindings.Done},

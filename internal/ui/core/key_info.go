@@ -51,6 +51,7 @@ var generalKeyBindingInfos = []KeyBindingInfo{
 	{Name: "historyModKey", Group: "Moving around", Description: "The modifier of the history keys"},
 	{Name: "historyBack", Group: "Moving around", Description: "Go back through the pages shown, with the history modifier"},
 	{Name: "historyForward", Group: "Moving around", Description: "Go forward through the pages shown, with the history modifier"},
+	{Name: "runQuery", Group: "Moving around", Description: "Run the query, on the Athena and Logs Insights pages"},
 	{Name: "viewFocusUp", Group: "Moving around", Description: "Move to the pane above"},
 	{Name: "viewFocusDown", Group: "Moving around", Description: "Move to the pane below"},
 	{Name: "viewFocusLeft", Group: "Moving around", Description: "Move to the pane on the left"},

@@ -20,6 +20,11 @@ const (
 	columnsFailedMessage  = "Could not be loaded"
 )
 
+const (
+	collapsedMarker = "▸ "
+	expandedMarker  = "▾ "
+)
+
 // tableNodeRef is the reference of a node that shows a table
 type tableNodeRef struct {
 	name string
@@ -27,7 +32,9 @@ type tableNodeRef struct {
 
 // columnNodeRef is the reference of a node that shows a column of a table
 type columnNodeRef struct {
-	name  string
+	name string
+	// text is the name with the type
+	text  string
 	table *tview.TreeNode
 }
 
@@ -39,7 +46,11 @@ type TablesTreeView struct {
 	HelpView             *core.FloatingHelpView
 	ErrorMessageCallback func(text string, a ...any)
 
-	tree    *tview.TreeView
+	tree *tview.TreeView
+	// fullRow shows the selected row in full below the tree when it is cut
+	// off, as the tree can't be scrolled sideways
+	fullRow *tview.TextView
+	content *tview.Flex
 	columns *tableColumns
 	// tables are the nodes of all the tables, of which those that match the
 	// filter are in the tree
@@ -51,6 +62,7 @@ type TablesTreeView struct {
 	loadId       int
 	resetFunc    func()
 	selectedFunc func(name string)
+	columnFunc   func(name string)
 	// loadedFunc is called with the names of the tables when they change
 	loadedFunc func(catalog string, database string, names []string)
 	serviceCtx *core.ServiceContext[awsapi.AthenaApi]
@@ -60,14 +72,22 @@ func NewTablesTreeView(
 	columns *tableColumns, serviceCtx *core.ServiceContext[awsapi.AthenaApi],
 ) *TablesTreeView {
 	var tree = tview.NewTreeView()
+	var fullRow = tview.NewTextView().SetWordWrap(false).
+		SetTextColor(serviceCtx.Theme.SecondaryTextColour)
+	var content = tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(tree, 0, 1, true).
+		AddItem(fullRow, 0, 0, false)
 	var view = &TablesTreeView{
-		SearchableView:       core.NewSearchableView(tree, serviceCtx.AppContext),
+		SearchableView:       core.NewSearchableView(content, serviceCtx.AppContext),
 		HelpView:             core.NewFloatingHelpView(serviceCtx.AppContext),
 		ErrorMessageCallback: func(text string, a ...any) {},
 		tree:                 tree,
+		fullRow:              fullRow,
+		content:              content,
 		columns:              columns,
 		resetFunc:            func() {},
 		selectedFunc:         func(name string) {},
+		columnFunc:           func(name string) {},
 		loadedFunc:           func(catalog string, database string, names []string) {},
 		serviceCtx:           serviceCtx,
 	}
@@ -88,7 +108,7 @@ func NewTablesTreeView(
 		AddKey(core.APP_KEY_BINDINGS.Escape, "Hide current floating view").
 		AddRune(core.APP_KEY_BINDINGS.Help, "Help for selected view").
 		AddRune(core.APP_KEY_BINDINGS.Reset, "Load the tables again").
-		AddItem("Enter", "Add the table to the query", nil).
+		AddItem("Enter", "Add the table or column to the query", nil).
 		AddItem("Space", "Show or hide the columns of the table", nil).
 		AddRune(core.APP_KEY_BINDINGS.TextCopy, "Copy the name to clipboard").
 		AddRune('j', "Move down one row").
@@ -120,6 +140,46 @@ func (inst *TablesTreeView) SetTableSelectedFunc(handler func(name string)) {
 	inst.selectedFunc = handler
 }
 
+// SetColumnSelectedFunc sets what is called with the name of the column that is
+// opened
+func (inst *TablesTreeView) SetColumnSelectedFunc(handler func(name string)) {
+	inst.columnFunc = handler
+}
+
+// minTreeRows are the rows kept for the tree, however long the selected row is
+const minTreeRows = 3
+
+// columnIndent is the width of the line drawn before a column
+const columnIndent = 3
+
+// Draw makes room to show the selected row in full if it is cut off, while the
+// tables have the focus
+func (inst *TablesTreeView) Draw(screen tcell.Screen) {
+	var _, _, width, height = inst.GetInnerRect()
+	var text = ""
+	if node := inst.tree.GetCurrentNode(); node != nil && inst.HasFocus() {
+		var indent = 0
+		switch ref := node.GetReference().(type) {
+		case *tableNodeRef:
+			text, indent = ref.name, tview.TaggedStringWidth(collapsedMarker)
+		case *columnNodeRef:
+			text, indent = ref.text, columnIndent
+		}
+		if tview.TaggedStringWidth(tview.Escape(text))+indent <= width {
+			text = ""
+		}
+	}
+
+	var rows = 0
+	if text != "" && width > 0 {
+		rows = (tview.TaggedStringWidth(tview.Escape(text)) + width - 1) / width
+		rows = max(min(rows, height-minTreeRows), 0)
+	}
+	inst.fullRow.SetText(text)
+	inst.content.ResizeItem(inst.fullRow, rows, 0)
+	inst.SearchableView.Draw(screen)
+}
+
 func (inst *TablesTreeView) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	// There can be no tables to select, but they can still be loaded again
 	if event.Rune() == core.APP_KEY_BINDINGS.Reset {
@@ -138,6 +198,8 @@ func (inst *TablesTreeView) handleKey(event *tcell.EventKey) *tcell.EventKey {
 	case tcell.KeyEnter:
 		if isTable {
 			inst.selectedFunc(table.name)
+		} else if isColumn {
+			inst.columnFunc(column.name)
 		}
 		return nil
 	case tcell.KeyHome:
@@ -199,9 +261,9 @@ func (inst *TablesTreeView) selectLast() {
 
 // setExpanded shows or hides what is below the table, and which of them it is
 func setExpanded(node *tview.TreeNode, expanded bool) {
-	var marker = "▸ "
+	var marker = collapsedMarker
 	if expanded {
-		marker = "▾ "
+		marker = expandedMarker
 	}
 	var table, _ = node.GetReference().(*tableNodeRef)
 	node.SetExpanded(expanded).SetText(marker + tview.Escape(table.name))
@@ -252,8 +314,9 @@ func showColumns(node *tview.TreeNode, schema *tableSchema) {
 		if columnType := aws.ToString(column.Type); columnType != "" {
 			text += "  " + columnType
 		}
-		node.AddChild(tview.NewTreeNode(tview.Escape(text + suffix)).
-			SetReference(&columnNodeRef{name: name, table: node}))
+		text += suffix
+		node.AddChild(tview.NewTreeNode(tview.Escape(text)).
+			SetReference(&columnNodeRef{name: name, text: text, table: node}))
 	}
 	for _, column := range schema.columns {
 		add(column, "")

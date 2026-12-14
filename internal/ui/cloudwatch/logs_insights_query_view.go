@@ -71,7 +71,7 @@ func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputV
 	var flex = tview.NewFlex().SetDirection(tview.FlexRow)
 	var view = &InsightsQueryInputView{
 		Flex:                 flex,
-		RunButton:            core.NewButton("Run", appContext.Theme),
+		RunButton:            core.NewButton("Run ("+core.FormatKey(core.APP_KEY_BINDINGS.RunQuery)+")", appContext.Theme),
 		StopButton:           core.NewButton("Stop", appContext.Theme),
 		ErrorMessageCallback: func(text string, a ...any) {},
 
