@@ -5,6 +5,7 @@ import (
 
 	"aws-tui/internal/settings"
 	"aws-tui/internal/ui/apigateway"
+	"aws-tui/internal/ui/athena"
 	"aws-tui/internal/ui/bedrock"
 	"aws-tui/internal/ui/cloudformation"
 	"aws-tui/internal/ui/cloudtrail"
@@ -339,6 +340,7 @@ func (inst *navigator) restart() {
 var awsServices = []core.Service{
 	lambda.Service,
 	dynamodb.Service,
+	athena.Service,
 	sfn.Service,
 	s3.Service,
 	ssm.Service,

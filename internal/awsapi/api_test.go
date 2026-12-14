@@ -514,6 +514,33 @@ func TestMissingArgumentsAreRejected(t *testing.T) {
 			var _, err = NewWafApi(fake.clients, logger).GetIPSet(context.Background(), "")
 			return err
 		}, "IP set ARN not set"},
+		{"Athena databases", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).ListDatabases(context.Background(), "")
+			return err
+		}, "data source not set"},
+		{"Athena tables without data source", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).ListTables(context.Background(), "", "sales")
+			return err
+		}, "data source not set"},
+		{"Athena tables without database", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).ListTables(context.Background(), "AwsDataCatalog", "")
+			return err
+		}, "database not set"},
+		{"Athena query", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).StartQuery(context.Background(), AthenaQuery{})
+			return err
+		}, "query not set"},
+		{"stop Athena query", func() error {
+			return NewAthenaApi(fake.clients, logger).StopQuery(context.Background(), "")
+		}, "query ID not set"},
+		{"Athena query execution", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).GetQueryExecution(context.Background(), "")
+			return err
+		}, "query ID not set"},
+		{"Athena query results", func() error {
+			var _, err = NewAthenaApi(fake.clients, logger).GetQueryResults(context.Background(), "", "")
+			return err
+		}, "query ID not set"},
 		{"Transfer server", func() error {
 			var _, err = NewTransferApi(fake.clients, logger).DescribeServer(context.Background(), "")
 			return err

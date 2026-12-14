@@ -4,7 +4,7 @@ A terminal UI for browsing AWS services, built with [tview](https://github.com/r
 
 ## Supported services
 
-Lambda, CloudWatch (Logs, Logs Insights, Alarms, Metrics), DynamoDB, IAM (Roles, Users, Policies), Step Functions, S3 (Buckets, Access Points), Systems Manager (Parameter Store), Secrets Manager, KMS, EventBridge (Event Buses, Schedules), CloudFormation, CloudTrail (Event History, Trails), X-Ray (Traces, Sampling Rules), SQS, SNS, API Gateway, EC2, VPC (VPCs, Subnets, Network ACLs), WAF (Web ACLs, IP Sets), Route 53 (Hosted Zones, Health Checks), Cognito (User Pools, Identity Pools), Bedrock (Foundation Models, Inference Profiles) and Transfer Family (Servers, Connectors).
+Lambda, CloudWatch (Logs, Logs Insights, Alarms, Metrics), DynamoDB, Athena, IAM (Roles, Users, Policies), Step Functions, S3 (Buckets, Access Points), Systems Manager (Parameter Store), Secrets Manager, KMS, EventBridge (Event Buses, Schedules), CloudFormation, CloudTrail (Event History, Trails), X-Ray (Traces, Sampling Rules), SQS, SNS, API Gateway, EC2, VPC (VPCs, Subnets, Network ACLs), WAF (Web ACLs, IP Sets), Route 53 (Hosted Zones, Health Checks), Cognito (User Pools, Identity Pools), Bedrock (Foundation Models, Inference Profiles) and Transfer Family (Servers, Connectors).
 
 ## Requirements
 
@@ -22,7 +22,7 @@ make build        # outputs ./bin/aws-tui
 
 `-profile` and `-region` start with that profile and region, and `-open` runs a command of the command line, such as `logs streams`, once the app has started.
 
-`-read-only` makes the app refuse everything that could change something in the account, such as storing a value, sending a message, invoking a lambda or deleting a resource, whichever profile or region is switched to. Only requests that read are sent: the ones that get, list, describe, query or scan, and Logs Insights queries. What is refused is reported as an error, and the status bar shows `READ-ONLY`.
+`-read-only` makes the app refuse everything that could change something in the account, such as storing a value, sending a message, invoking a lambda or deleting a resource, whichever profile or region is switched to. Only requests that read are sent: the ones that get, list, describe, query or scan, and Logs Insights queries. Athena queries are refused, as their SQL can change data. What is refused is reported as an error, and the status bar shows `READ-ONLY`.
 
 Other targets: `make build-all` (linux, darwin, windows), `make test`, `make clean`.
 
@@ -195,7 +195,7 @@ internal/ui/app/    wires the services together into the tview application
 internal/ui/core/   reusable widgets, table infrastructure and app-wide state
 internal/ui/services/  service picker, help, profile and region selection
 internal/ui/<service>/ views and tables for one service
-                       (bedrock, cloudformation, cloudtrail, cloudwatch, cognito, dynamodb, ec2, eventbridge,
+                       (athena, bedrock, cloudformation, cloudtrail, cloudwatch, cognito, dynamodb, ec2, eventbridge,
                         iam, lambda, kms, route53, s3, secretsmanager, sfn, sns, sqs, ssm, transfer, vpc, waf, xray)
 ```
 
