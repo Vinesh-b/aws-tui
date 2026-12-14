@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.COGNITO,
+	Group:       core.SECURE_GROUP,
 	Icon:        "󰀄",
 	Description: "User pools and identity pools",
 	Shortcut:    core.NoShortcut,

@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.S3BUCKETS,
+	Group:       core.DATA_GROUP,
 	Icon:        "󱐕",
 	Description: "S3 buckets, objects and access points",
 	Shortcut:    '5',

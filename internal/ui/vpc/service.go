@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.VPC,
+	Group:       core.NETWORK_GROUP,
 	Icon:        "󱇱",
 	Description: "VPCs, endpoints, subnets, network ACLs...",
 	Shortcut:    core.NoShortcut,

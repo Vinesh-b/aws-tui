@@ -86,12 +86,21 @@ type ServiceItem struct {
 	HoldsAwsData bool
 	// Aliases are short commands for the page, beside its name
 	Aliases []string
+	// Group is the heading of the page in the services menu. Pages of the app
+	// itself have none.
+	Group string
+	// TileName is a shorter name for the tile in the services menu, which is
+	// MainText if it is empty
+	TileName string
 }
 
 func newServiceItem(
 	mainText string, secondaryText string, shortcut rune, build func() core.ServicePage,
 ) *ServiceItem {
-	return &ServiceItem{mainText, secondaryText, shortcut, build(), build, true, nil}
+	return &ServiceItem{
+		MainText: mainText, SecondaryText: secondaryText, Shortcut: shortcut,
+		ServicePage: build(), Build: build, HoldsAwsData: true,
+	}
 }
 
 // themedServiceItem is a page that holds no data from AWS but takes its colours
@@ -99,13 +108,19 @@ func newServiceItem(
 func themedServiceItem(
 	mainText string, secondaryText string, shortcut rune, build func() core.ServicePage,
 ) *ServiceItem {
-	return &ServiceItem{mainText, secondaryText, shortcut, build(), build, false, nil}
+	return &ServiceItem{
+		MainText: mainText, SecondaryText: secondaryText, Shortcut: shortcut,
+		ServicePage: build(), Build: build,
+	}
 }
 
 func staticServiceItem(
 	mainText string, secondaryText string, shortcut rune, page core.ServicePage,
 ) *ServiceItem {
-	return &ServiceItem{mainText, secondaryText, shortcut, page, nil, false, nil}
+	return &ServiceItem{
+		MainText: mainText, SecondaryText: secondaryText, Shortcut: shortcut,
+		ServicePage: page,
+	}
 }
 
 // rebuildServicePages replaces every page that holds AWS data with a new one,
@@ -336,39 +351,46 @@ func (inst *navigator) restart() {
 }
 
 // awsServices are the services of AWS in the app, in the order of the services
-// list. A service is added by listing what its package gives here.
+// menu, where each group starts a row. A service is added by listing what its
+// package gives here.
 var awsServices = []core.Service{
 	lambda.Service,
-	dynamodb.Service,
-	sfn.Service,
-	cloudwatch.LogsService,
-	s3.Service,
-	ssm.Service,
-	athena.Service,
-	eventbridge.Service,
-	cloudformation.Service,
-	cloudtrail.Service,
-	xray.Service,
-	cloudwatch.AlarmsService,
-	cloudwatch.MetricsService,
-	apigateway.Service,
 	ec2.Service,
-	vpc.Service,
-	waf.Service,
-	route53.Service,
-	cognito.Service,
 	bedrock.Service,
+	cloudformation.Service,
+	ssm.Service,
+	dynamodb.Service,
+	s3.Service,
+	athena.Service,
 	transfer.Service,
-	iam.Service,
+	sfn.Service,
+	eventbridge.Service,
 	sqs.Service,
 	sns.Service,
+	cloudwatch.LogsService,
+	cloudwatch.AlarmsService,
+	cloudwatch.MetricsService,
+	xray.Service,
+	cloudtrail.Service,
+	vpc.Service,
+	route53.Service,
+	apigateway.Service,
+	waf.Service,
+	iam.Service,
 	kms.Service,
 	secretsmanager.Service,
+	cognito.Service,
 }
 
 // withAliases gives the item short commands, beside its name
 func withAliases(item *ServiceItem, aliases ...string) *ServiceItem {
 	item.Aliases = aliases
+	return item
+}
+
+// withTileName gives the item a shorter name in the services menu
+func withTileName(item *ServiceItem, name string) *ServiceItem {
+	item.TileName = name
 	return item
 }
 
@@ -379,6 +401,10 @@ func awsServiceItem(service core.Service, appCtx *core.AppContext) *ServiceItem 
 		func() core.ServicePage { return service.Build(appCtx) },
 	)
 	item.Aliases = service.Aliases
+	item.Group = string(service.Group)
+	if service.ShortName != "" {
+		item.TileName = service.Icon + " " + service.ShortName
+	}
 	return item
 }
 
@@ -549,12 +575,12 @@ func newApplication(
 		staticServiceItem(" "+string(core.DEBUG_LOGS), "View debug logs", rune('0'),
 			errorTextArea,
 		),
-		withAliases(themedServiceItem(" "+string(core.PROFILE_SELECTION), "AWS Profile selection", rune('p'), func() core.ServicePage {
+		withTileName(withAliases(themedServiceItem(" "+string(core.PROFILE_SELECTION), "AWS Profile selection", rune('p'), func() core.ServicePage {
 			return services.NewProfileSelectionView(appContext)
-		}), "profile"),
-		withAliases(themedServiceItem(" "+string(core.REGION_SELECTION), "AWS Region selection", rune('r'), func() core.ServicePage {
+		}), "profile"), " Profile"),
+		withTileName(withAliases(themedServiceItem(" "+string(core.REGION_SELECTION), "AWS Region selection", rune('r'), func() core.ServicePage {
 			return services.NewRegionSelectionView(appContext)
-		}), "region"),
+		}), "region"), " Region"),
 	)
 
 	errorTextArea.
@@ -568,7 +594,7 @@ func newApplication(
 		SetTextColor(tcell.ColorGrey)
 	var flexLanding = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(servicesList, 0, 1, true).
-		AddItem(versionView, 5, 0, false)
+		AddItem(versionView, 1, 0, false)
 	flexLanding.SetBorder(true)
 
 	var pages = tview.NewPages()
@@ -579,9 +605,16 @@ func newApplication(
 	for _, item := range serviceViews {
 		var name = item.MainText
 		pages.AddPage(name, item.ServicePage, true, true)
-		servicesList.AddItem(name, item.SecondaryText, item.Shortcut, func() {
-			nav.showService(item)
-			serviceListHidden = true
+		servicesList.AddItem(core.TileMenuItem{
+			Name:        name,
+			Description: item.SecondaryText,
+			TileName:    item.TileName,
+			Group:       item.Group,
+			Shortcut:    item.Shortcut,
+			Selected: func() {
+				nav.showService(item)
+				serviceListHidden = true
+			},
 		})
 
 		nav.watch(item)
@@ -605,7 +638,7 @@ func newApplication(
 		return nil
 	})
 
-	var floatingServices = core.FloatingView("Quick select", servicesList, 70, 27)
+	var floatingServices = core.NewFloatingTileMenu("Quick select", servicesList)
 
 	var commandLine = core.NewCommandLine(appContext, pages)
 	var appCommands = &commands{

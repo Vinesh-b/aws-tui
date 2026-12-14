@@ -25,8 +25,8 @@ type pagesLike interface {
 // of the current one, for views that cannot be built again, such as the ones
 // that hold the log. It goes through the views inside flexes and pages, and
 // sets the border, title and background of each, the text colour of text views
-// and lists, the colours of input fields, and a FilterableList from the theme.
-// Views it does not know are left as they are.
+// and lists, the colours of input fields, and a FilterableList or a TileMenu
+// from the theme. Views it does not know are left as they are.
 func RestyleChrome(primitive tview.Primitive, theme *AppTheme) {
 	if primitive == nil {
 		return
@@ -44,6 +44,8 @@ func RestyleChrome(primitive tview.Primitive, theme *AppTheme) {
 	case *tview.List:
 		applyListTheme(view, theme)
 	case *FilterableList:
+		view.ApplyTheme(theme)
+	case *TileMenu:
 		view.ApplyTheme(theme)
 	case *tview.InputField:
 		view.SetFieldBackgroundColor(theme.ContrastBackgroundColor).

@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.CLOUDTRAIL,
+	Group:       core.OBSERVE_GROUP,
 	Icon:        "",
 	Description: "Event history and trails",
 	Shortcut:    core.NoShortcut,

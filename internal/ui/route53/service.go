@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.ROUTE53,
+	Group:       core.NETWORK_GROUP,
 	Icon:        "󰇧",
 	Description: "Hosted zones, records and health checks",
 	Shortcut:    core.NoShortcut,

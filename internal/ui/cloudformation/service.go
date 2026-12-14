@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.CLOUDFORMATION,
+	Group:       core.COMPUTE_GROUP,
 	Icon:        "",
 	Description: "Cloud formation stacks",
 	Shortcut:    core.NoShortcut,

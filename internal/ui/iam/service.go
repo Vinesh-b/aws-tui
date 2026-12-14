@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.IAM,
+	Group:       core.SECURE_GROUP,
 	Icon:        "󰌆",
 	Description: "Roles, users and policies",
 	Shortcut:    core.NoShortcut,

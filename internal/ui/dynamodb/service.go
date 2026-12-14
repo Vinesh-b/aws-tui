@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.DYNAMODB,
+	Group:       core.DATA_GROUP,
 	Icon:        "󰆼",
 	Description: "View and search DynamoDB tables",
 	Shortcut:    '2',

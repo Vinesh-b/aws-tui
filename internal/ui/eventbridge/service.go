@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.EVENTBRIDGE,
+	Group:       core.EVENTS_GROUP,
 	Icon:        "󰘘",
 	Description: "Event buses, rules, schedules...",
 	Shortcut:    '8',

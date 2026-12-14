@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.ATHENA,
+	Group:       core.DATA_GROUP,
 	Icon:        "\U000F0866",
 	Description: "Query data sources and databases with SQL",
 	Shortcut:    '7',

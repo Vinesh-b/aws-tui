@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.BEDROCK,
+	Group:       core.COMPUTE_GROUP,
 	Icon:        "󰚩",
 	Description: "Foundation models and inference profiles",
 	Shortcut:    core.NoShortcut,

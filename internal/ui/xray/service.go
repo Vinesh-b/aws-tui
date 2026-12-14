@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.XRAY,
+	Group:       core.OBSERVE_GROUP,
 	Icon:        "\U000F0437",
 	Description: "Traces, trace analytics, service map and sampling rules",
 	Shortcut:    core.NoShortcut,

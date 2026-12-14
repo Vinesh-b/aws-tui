@@ -35,6 +35,7 @@ The keys follow Vim where they can. `?` lists the keys of the selected pane, and
 | Key | Does | Setting |
 |---|---|---|
 | `Ctrl+Space` | Show or hide the services menu | `toggleServicesMenu` |
+| `h` `j` `k` `l` | Move between the services in the services menu | `moveLeft`, `moveDown`, `moveUp`, `moveRight` |
 | `Ctrl+P` | Show or hide the pages of the service | `toggleServicePages` |
 | `gT` / `gt` | Go to the page on the left / right | `pageBackSequence` / `pageForwardSequence` |
 | `Alt+Left` / `Alt+Right` | Go back / forward through the pages shown | `historyModKey` + `historyBack` / `historyForward` |
@@ -201,7 +202,7 @@ internal/ui/<service>/ views and tables for one service
                         iam, lambda, kms, route53, s3, secretsmanager, sfn, sns, sqs, ssm, transfer, vpc, waf, xray)
 ```
 
-A service is added to the app by its package: `service.go` gives a `core.Service` with the name, icon, description, shortcut, short commands and how to build the page, which is then listed in `awsServices` in `internal/ui/app/app.go`.
+A service is added to the app by its package: `service.go` gives a `core.Service` with the name, group in the services menu, icon, description, shortcut, short commands and how to build the page, which is then listed in `awsServices` in `internal/ui/app/app.go`.
 
 ## License
 

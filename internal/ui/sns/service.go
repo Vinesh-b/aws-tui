@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.SNS,
+	Group:       core.EVENTS_GROUP,
 	Icon:        "󰂚",
 	Description: "Topics and their attributes",
 	Shortcut:    core.NoShortcut,

@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.STATE_MACHINES,
+	Group:       core.EVENTS_GROUP,
 	Icon:        "󱁊",
 	Description: "Step Functions and executions",
 	Shortcut:    '3',

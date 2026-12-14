@@ -2,15 +2,10 @@ package services
 
 import (
 	"aws-tui/internal/ui/core"
-
-	"github.com/rivo/tview"
 )
 
-func NewServicesHomeView(appContext *core.AppContext) *core.FilterableList {
-	var servicesList = tview.NewList().
-		SetHighlightFullLine(true)
-
-	servicesList.SetBorderPadding(0, 0, 1, 1)
-
-	return core.NewFilterableList(servicesList, appContext)
+// NewServicesHomeView is the menu of the services, which is empty until they
+// are added
+func NewServicesHomeView(appContext *core.AppContext) *core.TileMenu {
+	return core.NewTileMenu(appContext)
 }

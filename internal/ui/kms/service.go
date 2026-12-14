@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.KMS,
+	Group:       core.SECURE_GROUP,
 	Icon:        "󰯄",
 	Description: "Encryption keys, aliases and policies",
 	Shortcut:    core.NoShortcut,

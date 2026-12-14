@@ -74,6 +74,8 @@ func helpText() string {
 	var sections = []helpSection{
 		{"Navigation", [][2]string{
 			{core.FormatKey(keys.ToggleServicesMenu), "Show or hide the services menu"},
+			{withMod(tcell.ModNone, keys.MoveLeftRune, keys.MoveDownRune, keys.MoveUpRune, keys.MoveRightRune),
+				"Move between the services in the services menu"},
 			{core.FormatKey(keys.ToggleServicePages), "Show or hide the pages of the service"},
 			{both(keys.PageBackSequence, keys.PageForwardSequence), "Go to the page on the left / right"},
 			{both(core.FormatModKey(keys.HistoryModKey, keys.HistoryBack), core.FormatModKey(keys.HistoryModKey, keys.HistoryForward)),

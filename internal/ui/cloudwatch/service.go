@@ -8,6 +8,8 @@ import (
 // LogsService adds the service to the app
 var LogsService = core.Service{
 	Id:          core.CLOUDWATCH_LOGS,
+	ShortName:   "CW Logs",
+	Group:       core.OBSERVE_GROUP,
 	Icon:        "",
 	Description: "Log groups, streams and Insights queries",
 	Shortcut:    '4',
@@ -20,6 +22,8 @@ var LogsService = core.Service{
 // AlarmsService adds the service to the app
 var AlarmsService = core.Service{
 	Id:          core.CLOUDWATCH_ALARMS,
+	ShortName:   "CW Alarms",
+	Group:       core.OBSERVE_GROUP,
 	Icon:        "󰞏",
 	Description: "Metric alarms",
 	Shortcut:    core.NoShortcut,
@@ -32,6 +36,8 @@ var AlarmsService = core.Service{
 // MetricsService adds the service to the app
 var MetricsService = core.Service{
 	Id:          core.CLOUDWATCH_METRICS,
+	ShortName:   "CW Metrics",
+	Group:       core.OBSERVE_GROUP,
 	Icon:        "",
 	Description: "View metrics",
 	Shortcut:    core.NoShortcut,

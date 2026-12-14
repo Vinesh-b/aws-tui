@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.LAMBDA,
+	Group:       core.COMPUTE_GROUP,
 	Icon:        "󰘧",
 	Description: "Lambdas and logs",
 	Shortcut:    '1',

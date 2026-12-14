@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.API_GATEWAY,
+	Group:       core.NETWORK_GROUP,
 	Icon:        "󰘦",
 	Description: "REST APIs and their details",
 	Shortcut:    core.NoShortcut,

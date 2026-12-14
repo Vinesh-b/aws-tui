@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.EC2,
+	Group:       core.COMPUTE_GROUP,
 	Icon:        "",
 	Description: "Instances and their details",
 	Shortcut:    core.NoShortcut,

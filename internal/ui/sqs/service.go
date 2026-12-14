@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.SQS,
+	Group:       core.EVENTS_GROUP,
 	Icon:        "󱃔",
 	Description: "Queues and their attributes",
 	Shortcut:    core.NoShortcut,

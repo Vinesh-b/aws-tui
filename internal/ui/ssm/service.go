@@ -8,6 +8,7 @@ import (
 // Service adds the service to the app
 var Service = core.Service{
 	Id:          core.SYSTEMS_MANAGER,
+	Group:       core.COMPUTE_GROUP,
 	Icon:        "󰙵",
 	Description: "Application parameters",
 	Shortcut:    '6',
