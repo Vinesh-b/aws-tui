@@ -11,7 +11,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena/types"
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -40,7 +39,6 @@ type QueryResultsTable struct {
 	*core.SelectableTable[map[string]any]
 	table        *tview.Table
 	columns      []string
-	data         [][]*string
 	run          *queryRun
 	status       string
 	pollInterval time.Duration
@@ -59,7 +57,8 @@ func NewQueryResultsTable(serviceCtx *core.ServiceContext[awsapi.AthenaApi]) *Qu
 
 	view.HighlightSearch = true
 	view.SetLoadMoreFunc(view.loadMore)
-	view.populateResultsTable()
+	view.table.SetFixed(1, 0)
+	view.showResults(nil, nil)
 
 	return view
 }
@@ -69,7 +68,7 @@ func (inst *QueryResultsTable) SetSelectionChangedFunc(
 	handler func(row int, column int),
 ) *QueryResultsTable {
 	inst.SelectableTable.SetSelectionChangedFunc(func(row, column int) {
-		if row < 1 || row > len(inst.data) {
+		if row < 1 || row >= inst.table.GetRowCount() {
 			return
 		}
 		handler(row, column)
@@ -98,42 +97,59 @@ func recordKeys(columns []string) []string {
 	return keys
 }
 
-func (inst *QueryResultsTable) populateResultsTable() {
-	inst.table.Clear().SetFixed(1, 0)
-
+// tableRows are the rows as they are shown, which have a cell for each column,
+// and their records
+func (inst *QueryResultsTable) tableRows(rows [][]*string) ([]core.TableRow, []map[string]any) {
 	var keys = recordKeys(inst.columns)
-	for colIdx, heading := range inst.columns {
-		core.SetTableHeading(inst.table, inst.serviceCtx.Theme, heading, colIdx)
-	}
-
-	for rowIdx, values := range inst.data {
+	var texts = make([]core.TableRow, 0, len(rows))
+	var records = make([]map[string]any, 0, len(rows))
+	for _, values := range rows {
+		var text = make(core.TableRow, len(keys))
 		var record = make(map[string]any, len(keys))
 		for colIdx, key := range keys {
-			var text = ""
 			record[key] = nil
 			if colIdx < len(values) && values[colIdx] != nil {
-				text = *values[colIdx]
-				record[key] = text
+				text[colIdx] = *values[colIdx]
+				record[key] = *values[colIdx]
 			}
-
-			var cell = core.NewTableCell[map[string]any](text, nil)
-			if colIdx == recordCol {
-				cell = core.NewTableCell(text, &record)
-			}
-			inst.table.SetCell(rowIdx+1, colIdx, cell)
 		}
+		texts = append(texts, text)
+		records = append(records, record)
 	}
+	return texts, records
+}
 
-	inst.table.SetSelectable(true, true).SetSelectedStyle(
-		tcell.Style{}.Background(inst.serviceCtx.Theme.MoreContrastBackgroundColor),
-	)
+// showResults shows the columns and the first rows of a query in place of
+// those of the one before
+func (inst *QueryResultsTable) showResults(columns []string, rows [][]*string) {
+	inst.columns = columns
+	inst.SetHeadings(columns)
+	var texts, records = inst.tableRows(rows)
+	inst.SetData(texts, records, recordCol)
 	inst.refreshStatus()
+}
+
+// addResults adds the rows after those shown, or where they go in the sort. The
+// cursor stays in its column.
+func (inst *QueryResultsTable) addResults(rows [][]*string) {
+	var _, column = inst.table.GetSelection()
+	var texts, records = inst.tableRows(rows)
+	if inst.table.GetRowCount() <= 1 {
+		// There are none to add to, as the first page can be empty
+		inst.SetData(texts, records, recordCol)
+	} else {
+		inst.ExtendData(texts, records)
+	}
+	inst.refreshStatus()
+
+	var row, _ = inst.table.GetSelection()
+	inst.table.Select(row, column)
 }
 
 func (inst *QueryResultsTable) refreshStatus() {
 	inst.SetTitleExtra(inst.status)
 	inst.SetHasMore(inst.run != nil && inst.run.nextToken != "")
-	inst.RefreshTitle(len(inst.data))
+	inst.RefreshTitle(0)
 }
 
 func (inst *QueryResultsTable) setStatus(status string) {
@@ -186,10 +202,9 @@ func (inst *QueryResultsTable) ExecuteQuery(query awsapi.AthenaQuery) bool {
 
 	var run = &queryRun{started: time.Now(), stop: make(chan struct{}, 1)}
 	inst.run = run
-	inst.columns, inst.data = nil, nil
 	inst.status = "Starting"
 	inst.MoreLoaded()
-	inst.populateResultsTable()
+	inst.showResults(nil, nil)
 
 	go inst.runQuery(run, query)
 	return true
@@ -304,8 +319,7 @@ func (inst *QueryResultsTable) runQuery(run *queryRun, query awsapi.AthenaQuery)
 		run.done = true
 		run.id, run.nextToken = queryId, page.NextToken
 		inst.status = status
-		inst.columns, inst.data = page.Columns, page.Rows
-		inst.populateResultsTable()
+		inst.showResults(page.Columns, page.Rows)
 		inst.table.Select(1, 0)
 		inst.table.ScrollToBeginning()
 	})
@@ -333,11 +347,8 @@ func (inst *QueryResultsTable) loadMore() {
 				return
 			}
 
-			var row, column = inst.table.GetSelection()
 			run.nextToken = page.NextToken
-			inst.data = append(inst.data, page.Rows...)
-			inst.populateResultsTable()
-			inst.table.Select(row, column)
+			inst.addResults(page.Rows)
 		})
 	}()
 }

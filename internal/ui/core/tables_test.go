@@ -1812,3 +1812,19 @@ func TestTableHeadings__AreNotSelectedAndStopSorting(t *testing.T) {
 		t.Errorf("first row after sorting = %q, want the heading to stay first", got)
 	}
 }
+
+func TestSelectableTable__SettingTheHeadingsTakesTheRowsOutAndEndsTheSort(t *testing.T) {
+	var table = sortedTable(t)
+	table.SetData([]TableRow{{"b", "2"}, {"a", "1"}}, nil, 0)
+	table.CycleSort(1)
+
+	table.SetHeadings(TableRow{"Only"})
+
+	if rows := table.GetTable().GetRowCount(); rows != 1 || table.GetCellText(0, 0) != "Only" || table.GetCellText(0, 1) != "" {
+		t.Errorf("rows = %d, headings = %q, %q, want only the new heading", rows, table.GetCellText(0, 0), table.GetCellText(0, 1))
+	}
+	table.SetData([]TableRow{{"z"}, {"y"}}, nil, 0)
+	if got := table.GetCellText(1, 0); got != "z" {
+		t.Errorf("first row = %q, want the rows as they were added", got)
+	}
+}

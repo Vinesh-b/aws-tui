@@ -230,6 +230,15 @@ func (inst *SelectableTable[T]) RefreshTitle(rowcount int) {
 	inst.SetTitle(tableTitle)
 }
 
+// SetHeadings changes the columns of the table, for one whose columns are only
+// known with its data. It takes the rows out, which are of the columns before,
+// and ends the sort.
+func (inst *SelectableTable[T]) SetHeadings(headings TableRow) {
+	inst.headings = headings
+	inst.sortCol, inst.sortDir = -1, sortNone
+	inst.SetData(nil, nil, 0)
+}
+
 func (inst *SelectableTable[T]) SetData(data []TableRow, privateData []T, privateDataCol int) error {
 	inst.all = nil
 	inst.rows = nil
