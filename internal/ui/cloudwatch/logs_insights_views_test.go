@@ -430,7 +430,7 @@ func TestInsightsPageView__SavedQueriesAreNotReplacedOrDeletedUntilConfirmed(t *
 		form.savedTable.CycleSort(0)
 		form.savedTable.CycleSort(0)
 		form.savedTable.Select(1, 0)
-		form.deleteSelectedQuery()
+		form.savedTable.DeleteSelected()
 	})
 	assertSaved(a, b, c)
 	uitest.PressKey(t, app, core.APP_KEY_BINDINGS.ViewFocusRight)

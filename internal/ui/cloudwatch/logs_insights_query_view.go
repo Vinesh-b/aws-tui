@@ -2,15 +2,12 @@ package cloudwatch
 
 import (
 	"errors"
-	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	"aws-tui/internal/settings"
 	"aws-tui/internal/ui/core"
 
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -59,10 +56,8 @@ type InsightsQueryInputView struct {
 	endDateInput   *core.DateTimeInputField
 	nameInput      *core.InputField
 	saveButton     *core.Button
-	savedTable     *core.SelectableTable[string]
-	// confirm asks before doing what can't be undone
-	confirm func(title string, message string, confirmLabel string, action func())
-	queries settings.InsightsQueries
+	savedTable     *core.SavedQueriesTable[settings.SavedQuery]
+	queries        settings.InsightsQueries
 	// settingRange is set while the times are put in by a range, which is not
 	// them being entered
 	settingRange bool
@@ -80,15 +75,14 @@ func NewInsightsQueryInputView(appContext *core.AppContext) *InsightsQueryInputV
 
 		appCtx:         appContext,
 		resultFields:   func() []string { return nil },
-		confirm:        func(title string, message string, confirmLabel string, action func()) { action() },
 		queryTextArea:  core.NewTextArea("Query", appContext),
 		rangeDropDown:  core.NewDropDown(appContext.Theme),
 		startDateInput: core.NewDateTimeInputField(appContext.Theme),
 		endDateInput:   core.NewDateTimeInputField(appContext.Theme),
 		nameInput:      core.NewInputField(appContext.Theme),
 		saveButton:     core.NewButton("Save", appContext.Theme),
-		savedTable: core.NewSelectableTable[string](
-			"Saved Queries", core.TableRow{"Name"}, appContext,
+		savedTable: core.NewSavedQueriesTable(
+			func(query settings.SavedQuery) string { return query.Name }, appContext,
 		),
 	}
 
@@ -200,37 +194,17 @@ func (inst *InsightsQueryInputView) initSavedQueries() {
 		inst.queryTextArea.SetText(defaultInsightsQuery, false)
 	}
 
-	inst.savedTable.SetSelectionChangedFunc(func(row, column int) {})
-	inst.savedTable.SetSelectedFunc(func(row, column int) {
-		if row < 1 {
-			return
-		}
-		inst.queryTextArea.SetText(inst.savedTable.GetPrivateData(row, 0), true)
-		inst.nameInput.SetText(inst.savedTable.GetCellText(row, 0))
+	inst.savedTable.SetQueries(inst.queries.Saved)
+	inst.savedTable.SetChangedFunc(func(queries []settings.SavedQuery) {
+		inst.queries.Saved = queries
+		inst.persist()
+	})
+	inst.savedTable.SetQuerySelectedFunc(func(query settings.SavedQuery) {
+		inst.queryTextArea.SetText(query.Query, true)
+		inst.nameInput.SetText(query.Name)
 		inst.appCtx.App.SetFocus(inst.queryTextArea)
 	})
-	inst.savedTable.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if event.Rune() == core.APP_KEY_BINDINGS.RemoveItem {
-			inst.deleteSelectedQuery()
-			return nil
-		}
-		return event
-	})
 	inst.saveButton.SetSelectedFunc(func() { inst.SaveQuery() })
-	inst.showSavedQueries()
-}
-
-func (inst *InsightsQueryInputView) showSavedQueries() {
-	var rows []core.TableRow
-	var queries []string
-	for _, saved := range inst.queries.Saved {
-		rows = append(rows, core.TableRow{saved.Name})
-		queries = append(queries, saved.Query)
-	}
-
-	inst.savedTable.SetData(rows, queries, 0)
-	inst.savedTable.GetCell(0, 0).SetExpansion(1)
-	inst.savedTable.Select(1, 0)
 }
 
 // persist keeps the queries, which is reported if it fails
@@ -242,13 +216,6 @@ func (inst *InsightsQueryInputView) persist() {
 	if err := settings.SaveQueries(path, inst.queries); err != nil {
 		inst.ErrorMessageCallback("%s", err.Error())
 	}
-}
-
-// SetConfirmFunc sets what asks before a query is deleted or replaced
-func (inst *InsightsQueryInputView) SetConfirmFunc(
-	confirm func(title string, message string, confirmLabel string, action func()),
-) {
-	inst.confirm = confirm
 }
 
 // SaveQuery keeps the query that is entered under the name that is entered. If
@@ -265,46 +232,7 @@ func (inst *InsightsQueryInputView) SaveQuery() {
 		return
 	}
 
-	var saved = settings.SavedQuery{Name: name, Query: query}
-	var idx = slices.IndexFunc(inst.queries.Saved, func(q settings.SavedQuery) bool { return q.Name == name })
-	if idx < 0 || inst.queries.Saved[idx] == saved {
-		inst.storeQuery(saved)
-		return
-	}
-	inst.confirm(
-		"Replace Query", fmt.Sprintf("Replace the saved query %q?", name), "Replace",
-		func() { inst.storeQuery(saved) },
-	)
-}
-
-// storeQuery keeps the query, in place of the one that has its name
-func (inst *InsightsQueryInputView) storeQuery(saved settings.SavedQuery) {
-	var idx = slices.IndexFunc(inst.queries.Saved, func(q settings.SavedQuery) bool { return q.Name == saved.Name })
-	if idx >= 0 {
-		inst.queries.Saved[idx] = saved
-	} else {
-		inst.queries.Saved = append(inst.queries.Saved, saved)
-	}
-	slices.SortFunc(inst.queries.Saved, func(a, b settings.SavedQuery) int { return strings.Compare(a.Name, b.Name) })
-
-	inst.persist()
-	inst.showSavedQueries()
-}
-
-// deleteSelectedQuery forgets the query of the selected row once that is
-// confirmed. It is found by its name, as the rows can be sorted.
-func (inst *InsightsQueryInputView) deleteSelectedQuery() {
-	var row, _ = inst.savedTable.GetTable().GetSelection()
-	if row < 1 || row > len(inst.queries.Saved) {
-		return
-	}
-
-	var name = inst.savedTable.GetCellText(row, 0)
-	inst.confirm("Delete Query", fmt.Sprintf("Delete the saved query %q?", name), "Delete", func() {
-		inst.queries.Saved = slices.DeleteFunc(inst.queries.Saved, func(q settings.SavedQuery) bool { return q.Name == name })
-		inst.persist()
-		inst.showSavedQueries()
-	})
+	inst.savedTable.Save(settings.SavedQuery{Name: name, Query: query})
 }
 
 // RememberQuery keeps the query as the one run last, to be put back next time

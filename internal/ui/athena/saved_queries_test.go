@@ -194,7 +194,7 @@ func TestSavedQueries__AreNotReplacedOrDeletedUntilConfirmed(t *testing.T) {
 	}{
 		{"replace, with the button", view.QueryView.SaveQuery, tcell.KeyEnter},
 		{"replace, with escape", view.QueryView.SaveQuery, core.APP_KEY_BINDINGS.Escape},
-		{"delete", view.QueryView.SavedTable.deleteSelected, tcell.KeyEnter},
+		{"delete", view.QueryView.SavedTable.DeleteSelected, tcell.KeyEnter},
 	}
 	for _, tt := range tests {
 		uitest.OnUI(t, app, func() {

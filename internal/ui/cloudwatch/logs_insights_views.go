@@ -88,7 +88,7 @@ func NewLogsInsightsPageView(
 	selectedGroupsTable.ErrorMessageCallback = errorHandler
 	resultsTable.ErrorMessageCallback = errorHandler
 	queryView.ErrorMessageCallback = errorHandler
-	queryView.SetConfirmFunc(serviceView.Confirm)
+	queryView.savedTable.SetConfirmFunc(serviceView.Confirm)
 
 	// The query, the first pane, is the first thing to enter, while there are
 	// no results
