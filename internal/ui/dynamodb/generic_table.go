@@ -24,10 +24,8 @@ const (
 	DDBTableQuery
 )
 
-const (
-	QUERY_PAGE_NAME = "QUERY"
-	SCAN_PAGE_NAME  = "SCAN"
-)
+// clearSearchKey scans the whole table again, in place of the last search
+const clearSearchKey = 'c'
 
 type DynamoDBGenericTable struct {
 	*core.SelectableTable[map[string]any]
@@ -38,19 +36,25 @@ type DynamoDBGenericTable struct {
 	ErrorMessageCallback func(text string, a ...any)
 	data                 []map[string]any
 	tableDescription     *types.TableDescription
-	scanInputView        *FloatingDDBScanInputView
-	queryInputView       *FloatingDDBQueryInputView
-	selectedTable        string
-	pkQueryString        string
-	skQueryString        string
-	searchIndexName      string
-	serviceCtx           *core.ServiceContext[awsapi.DynamoDBApi]
-	attributeIdxMap      map[string]int
-	pkName               string
-	skName               string
-	lastTableOp          DDBTableOp
-	lastSearchExpr       expression.Expression
-	lastSelectedRowIdx   int
+	scanInputView        *DynamoDBScanInputView
+	queryInputView       *DynamoDBQueryInputView
+	// showSearchForm opens the form of the operation, to change the search
+	showSearchForm  func(op DDBTableOp)
+	selectedTable   string
+	pkQueryString   string
+	skQueryString   string
+	searchIndexName string
+	// searchSummary describes the search that is run next, and shownSummary
+	// the one whose items are shown
+	searchSummary      string
+	shownSummary       string
+	serviceCtx         *core.ServiceContext[awsapi.DynamoDBApi]
+	attributeIdxMap    map[string]int
+	pkName             string
+	skName             string
+	lastTableOp        DDBTableOp
+	lastSearchExpr     expression.Expression
+	lastSelectedRowIdx int
 	// A new search cancels the one in flight. searchDone is closed once that
 	// search has stopped using the api, and searchId tells which search's
 	// results are the latest.
@@ -64,11 +68,8 @@ func NewDynamoDBGenericTable(
 ) *DynamoDBGenericTable {
 	var selectableTable = core.NewSelectableTable[map[string]any]("Results", nil, serviceContext.AppContext)
 
-	var queryView = NewFloatingDDBQueryInputView(serviceContext.AppContext)
-	var scanView = NewFloatingDDBScanInputView(serviceContext.AppContext)
-
-	selectableTable.AddRuneToggleOverlay(QUERY_PAGE_NAME, queryView, core.APP_KEY_BINDINGS.TableQuery, false)
-	selectableTable.AddRuneToggleOverlay(SCAN_PAGE_NAME, scanView, core.APP_KEY_BINDINGS.TableScan, false)
+	var queryView = NewDynamoDBQueryInputView(serviceContext.AppContext)
+	var scanView = NewDynamoDBScanInputView(serviceContext.AppContext)
 
 	var deleteView = core.NewFloatingConfirmView(serviceContext.AppContext, "Delete Item", "Delete")
 	// Removing the item from the table deletes it, after it is confirmed
@@ -84,6 +85,7 @@ func NewDynamoDBGenericTable(
 		attributeIdxMap:      map[string]int{},
 		scanInputView:        scanView,
 		queryInputView:       queryView,
+		showSearchForm:       func(DDBTableOp) {},
 		selectedTable:        "",
 		pkQueryString:        "",
 		skQueryString:        "",
@@ -106,27 +108,9 @@ func NewDynamoDBGenericTable(
 		return event
 	})
 
-	queryView.Input.QueryDoneButton.SetSelectedFunc(func() {
-		var expr, err = queryView.Input.GenerateQueryExpression()
-		if err != nil {
-			table.serviceCtx.Logger.Println(err.Error())
-			table.ErrorMessageCallback("%s", err.Error())
-			return
-		}
-		table.searchIndexName = queryView.Input.GetSelectedIndexName()
-		table.ExecuteSearch(DDBTableQuery, expr, true)
-	})
-
-	scanView.Input.ScanDoneButton.SetSelectedFunc(func() {
-		var expr, err = scanView.Input.GenerateScanExpression()
-		if err != nil {
-			table.serviceCtx.Logger.Println(err.Error())
-			table.ErrorMessageCallback("%s", err.Error())
-			return
-		}
-		table.searchIndexName = scanView.Input.GetSelectedIndexName()
-		table.ExecuteSearch(DDBTableScan, expr, true)
-	})
+	queryView.RunButton.SetSelectedFunc(table.RunQuery)
+	scanView.RunButton.SetSelectedFunc(table.RunScan)
+	table.captureSearchKeys()
 
 	deleteView.Input.SetOnShowFunc(table.prepareDeleteItem)
 	deleteView.Input.SetOnConfirmFunc(func() {
@@ -145,10 +129,76 @@ func NewDynamoDBGenericTable(
 		AddItem(deleteKeys, "Delete the selected item", nil).
 		AddItem("f", "Jump to next search result", nil).
 		AddItem("F", "Jump to previous search result", nil).
-		AddItem("q", "To show query view", nil).
-		AddItem("s", "To show scan view", nil)
+		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableQuery), "Open the query tab", nil).
+		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableScan), "Open the scan tab", nil).
+		AddItem(core.FormatRune(clearSearchKey), "Clear the search and scan the whole table", nil)
 
 	return table
+}
+
+// captureSearchKeys opens the query and scan forms, and clears the search.
+// They are taken before the table, which ignores keys while it is empty, as
+// that is when a search most needs changing. Not while an overlay such as the
+// search is shown, where they are typed text.
+func (inst *DynamoDBGenericTable) captureSearchKeys() {
+	var overlays = inst.BaseView.GetInputCapture()
+	inst.BaseView.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
+		if event.Key() == tcell.KeyRune && event.Modifiers() == tcell.ModNone && !inst.IsAnOverlayVisible() {
+			switch event.Rune() {
+			case core.APP_KEY_BINDINGS.TableQuery:
+				inst.showSearchForm(DDBTableQuery)
+				return nil
+			case core.APP_KEY_BINDINGS.TableScan:
+				inst.showSearchForm(DDBTableScan)
+				return nil
+			case clearSearchKey:
+				inst.ClearSearch()
+				return nil
+			}
+		}
+		return overlays(event)
+	})
+}
+
+// SetShowSearchFormFunc sets how the form of a query or scan is opened
+func (inst *DynamoDBGenericTable) SetShowSearchFormFunc(show func(op DDBTableOp)) {
+	inst.showSearchForm = show
+}
+
+// RunQuery runs the query of the query form and moves to its results
+func (inst *DynamoDBGenericTable) RunQuery() {
+	var expr, err = inst.queryInputView.GenerateQueryExpression()
+	if err != nil {
+		inst.serviceCtx.Logger.Println(err.Error())
+		inst.ErrorMessageCallback("%s", err.Error())
+		return
+	}
+	inst.searchIndexName = inst.queryInputView.GetSelectedIndexName()
+	inst.searchSummary = inst.queryInputView.Summary()
+	inst.ExecuteSearch(DDBTableQuery, expr, true)
+	inst.serviceCtx.App.SetFocus(inst)
+}
+
+// RunScan runs the scan of the scan form and moves to its results
+func (inst *DynamoDBGenericTable) RunScan() {
+	var expr, err = inst.scanInputView.GenerateScanExpression()
+	if err != nil {
+		inst.serviceCtx.Logger.Println(err.Error())
+		inst.ErrorMessageCallback("%s", err.Error())
+		return
+	}
+	inst.searchIndexName = inst.scanInputView.GetSelectedIndexName()
+	inst.searchSummary = inst.scanInputView.Summary()
+	inst.ExecuteSearch(DDBTableScan, expr, true)
+	inst.serviceCtx.App.SetFocus(inst)
+}
+
+// ClearSearch scans the whole table, in place of the last query or scan. The
+// forms keep what was entered, to change it and run it again.
+func (inst *DynamoDBGenericTable) ClearSearch() {
+	inst.searchIndexName = ""
+	inst.searchSummary = ""
+	inst.ExecuteSearch(DDBTableScan, expression.Expression{}, true)
 }
 
 func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
@@ -177,8 +227,8 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 		}
 	}
 	inst.table.SetFixed(1, fixedCols)
-	inst.queryInputView.Input.SetKeySchema(inst.tableDescription)
-	inst.scanInputView.Input.SetKeySchema(inst.tableDescription)
+	inst.queryInputView.SetKeySchema(inst.tableDescription)
+	inst.scanInputView.SetKeySchema(inst.tableDescription)
 
 	// New attributes go after the columns already shown, in order of name, so
 	// the columns stay in the same place between loads
@@ -220,8 +270,12 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 		tcell.Style{}.Background(inst.serviceCtx.Theme.MoreContrastBackgroundColor),
 	)
 
-	var clampedName = utils.ClampStringLen(inst.tableDescription.TableName, 100)
-	inst.SetTitleExtra(clampedName)
+	var titleExtra = utils.ClampStringLen(inst.tableDescription.TableName, 100)
+	if len(inst.shownSummary) > 0 {
+		// Typed values can hold [ ], which the title would take as colours
+		titleExtra += " · " + tview.Escape(utils.ClampStringLen(&inst.shownSummary, 120))
+	}
+	inst.SetTitleExtra(titleExtra)
 	inst.RefreshTitle(len(inst.data))
 
 	inst.table.Select(inst.lastSelectedRowIdx, 0)
@@ -247,6 +301,7 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 	var searchId = inst.searchId
 	var tableName = inst.selectedTable
 	var indexName = inst.searchIndexName
+	var summary = inst.searchSummary
 	var description = inst.tableDescription
 	var data []map[string]any
 
@@ -300,6 +355,7 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 		}
 
 		inst.tableDescription = description
+		inst.shownSummary = summary
 		if !reset {
 			inst.data = append(inst.data, data...)
 		} else {
@@ -322,8 +378,8 @@ func (inst *DynamoDBGenericTable) GetSelectedItem() (map[string]any, bool) {
 }
 
 func (inst *DynamoDBGenericTable) SetSelectedTable(tableName string) {
-	inst.queryInputView.Input.SetSelectedTable(tableName)
-	inst.scanInputView.Input.SetSelectedTable(tableName)
+	inst.queryInputView.SetSelectedTable(tableName)
+	inst.scanInputView.SetSelectedTable(tableName)
 	inst.selectedTable = tableName
 }
 

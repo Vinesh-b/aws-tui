@@ -145,81 +145,187 @@ func (inst queryIndex) label() string {
 	return fmt.Sprintf("%s (%s)", name, keys)
 }
 
+// choice is one of the fixed options of a drop down. The code is how it is
+// known, and the label is what is shown.
+type choice struct {
+	code  string
+	label string
+}
+
+var typeChoices = []choice{
+	{"string", "string"},
+	{"number", "number"},
+	{"bool", "bool"},
+	{"binary", "binary"},
+	{"null", "null"},
+}
+
+var conditionChoices = []choice{
+	{"eq", "="},
+	{"neq", "≠"},
+	{"lt", "<"},
+	{"lte", "≤"},
+	{"gt", ">"},
+	{"gte", "≥"},
+	{"begins", "begins with"},
+	{"contains", "contains"},
+	{"between", "between"},
+	{"exists", "exists"},
+	{"nexists", "not exists"},
+}
+
+// sortKeyFieldWidth fits the longest of the sortKeyChoices
+const sortKeyFieldWidth = 11
+
+// sortKeyChoices are the comparisons a query can make on the sort key
+var sortKeyChoices = []choice{
+	{"eq", "="},
+	{"lt", "<"},
+	{"lte", "≤"},
+	{"gt", ">"},
+	{"gte", "≥"},
+	{"begins", "begins with"},
+}
+
+// conditionChoicesFor are the conditions a filter can use on the type
+func conditionChoicesFor(dataType DynamoDBDataType) []choice {
+	var allowed = DynamoDBTypeOpMap()[dataType]
+	var choices []choice
+	for _, option := range conditionChoices {
+		if cond, err := DynamoDBConditionFromString(option.code); err == nil && slices.Contains(allowed, cond) {
+			choices = append(choices, option)
+		}
+	}
+	return choices
+}
+
+// choiceDropDown is a drop down of fixed choices
+type choiceDropDown struct {
+	*core.DropDown
+	choices []choice
+	// onChange is called with the code of each choice that is selected
+	onChange func(code string)
+}
+
+func newChoiceDropDown(theme *core.AppTheme, label string, width int) *choiceDropDown {
+	var view = &choiceDropDown{DropDown: core.NewDropDown(theme), onChange: func(string) {}}
+	view.SetLabel(label)
+	view.SetFieldWidth(width)
+	return view
+}
+
+// SetChoices lists the choices and selects the one with the code keep, or the
+// first when there is none
+func (inst *choiceDropDown) SetChoices(choices []choice, keep string) {
+	inst.choices = choices
+
+	var labels = make([]string, len(choices))
+	var selected = 0
+	for i, option := range choices {
+		labels[i] = option.label
+		if option.code == keep {
+			selected = i
+		}
+	}
+	inst.SetOptions(labels, func(string, int) { inst.onChange(inst.Selected()) })
+	inst.SetCurrentOption(selected)
+}
+
+// Selected is the code of the selected choice, empty when there is none
+func (inst *choiceDropDown) Selected() string {
+	var idx, _ = inst.GetCurrentOption()
+	if idx < 0 || idx >= len(inst.choices) {
+		return ""
+	}
+	return inst.choices[idx].code
+}
+
+// SelectedLabel is what the selected choice shows
+func (inst *choiceDropDown) SelectedLabel() string {
+	var _, label = inst.GetCurrentOption()
+	return label
+}
+
+// Select selects the choice with the code, and is false when there is none
+func (inst *choiceDropDown) Select(code string) bool {
+	for i, option := range inst.choices {
+		if option.code == code {
+			inst.SetCurrentOption(i)
+			return true
+		}
+	}
+	return false
+}
+
 type DynamoDBQueryInputView struct {
 	*tview.Flex
-	QueryDoneButton   *core.Button
-	QueryCancelButton *core.Button
+	RunButton *core.Button
 
-	appCtx            *core.AppContext
-	filterView        *FilterInputView
-	indexDropDown     *core.DropDown
-	pkInput           *core.InputField
-	skInput           *core.InputField
-	skComparatorInput *core.InputField
-	selectedIndex     int
-	tableName         string
-	indexes           []queryIndex
-	navigator         *core.ViewNavigation2D
+	appCtx        *core.AppContext
+	filterView    *FilterInputView
+	indexDropDown *core.DropDown
+	pkInput       *core.InputField
+	skInput       *core.InputField
+	skComparator  *choiceDropDown
+	skRow         *tview.Flex
+	selectedIndex int
+	tableName     string
+	indexes       []queryIndex
+	navigator     *core.ViewNavigation2D
 }
 
 func NewDynamoDBQueryInputView(appContext *core.AppContext) *DynamoDBQueryInputView {
 	var indexDropDown = core.NewDropDown(appContext.Theme)
 	var pkInput = core.NewInputField(appContext.Theme)
 	var skInput = core.NewInputField(appContext.Theme)
-	var skComparitorInput = core.NewInputField(appContext.Theme)
+	var skComparator = newChoiceDropDown(appContext.Theme, "SK ", sortKeyFieldWidth)
 	var filterInputView = NewFilterInputView(appContext)
-	var doneButton = core.NewButton("Done", appContext.Theme)
-	var cancelButton = core.NewButton("Cancel", appContext.Theme)
+	var runButton = core.NewButton("Run", appContext.Theme)
 
 	indexDropDown.SetLabel("Index ")
 	pkInput.SetLabel("PK ").SetFieldWidth(0)
-	skInput.SetLabel("SK ").SetFieldWidth(0)
-	skComparitorInput.SetLabel("Comparator ").SetFieldWidth(8)
+	skInput.SetFieldWidth(0)
+	skComparator.SetChoices(sortKeyChoices, "eq")
+
+	var skRow = tview.NewFlex().SetDirection(tview.FlexColumn).
+		AddItem(skComparator, 0, 0, true).
+		AddItem(tview.NewBox(), 1, 0, false).
+		AddItem(skInput, 0, 1, true)
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(indexDropDown, 1, 0, true).
-		AddItem(tview.NewBox(), 1, 0, true).
 		AddItem(pkInput, 1, 0, true).
-		AddItem(tview.NewBox(), 1, 0, true).
-		AddItem(
-			tview.NewFlex().SetDirection(tview.FlexColumn).
-				AddItem(skComparitorInput, 19, 0, true).
-				AddItem(tview.NewBox(), 1, 0, true).
-				AddItem(skInput, 0, 1, true),
-			0, 1, true,
-		).
+		AddItem(skRow, 1, 0, true).
 		AddItem(filterInputView, 2, 0, true).
-		AddItem(
-			tview.NewFlex().SetDirection(tview.FlexColumn).
-				AddItem(doneButton, 0, 1, true).
-				AddItem(tview.NewBox(), 1, 0, true).
-				AddItem(cancelButton, 0, 1, true),
-			1, 0, true,
-		)
+		AddItem(runButton, 1, 0, true).
+		AddItem(tview.NewBox(), 0, 1, false)
+	wrapper.SetBorder(true).SetTitle("Query").SetTitleAlign(tview.AlignLeft)
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
 			{indexDropDown},
 			{pkInput},
-			{skComparitorInput, skInput},
+			{skComparator, skInput},
 			{filterInputView},
-			{doneButton, cancelButton},
+			{runButton},
 		},
 		appContext.App,
 	)
+	// The partition key is what a query needs first
+	navigator.SetFocusedRow(1)
 
 	var view = &DynamoDBQueryInputView{
-		Flex:              wrapper,
-		QueryDoneButton:   doneButton,
-		QueryCancelButton: cancelButton,
+		Flex:      wrapper,
+		RunButton: runButton,
 
-		appCtx:            appContext,
-		indexDropDown:     indexDropDown,
-		pkInput:           pkInput,
-		skInput:           skInput,
-		skComparatorInput: skComparitorInput,
-		filterView:        filterInputView,
-		navigator:         navigator,
+		appCtx:        appContext,
+		indexDropDown: indexDropDown,
+		pkInput:       pkInput,
+		skInput:       skInput,
+		skComparator:  skComparator,
+		skRow:         skRow,
+		filterView:    filterInputView,
+		navigator:     navigator,
 	}
 
 	view.SetKeySchema(nil)
@@ -240,7 +346,10 @@ func (inst *DynamoDBQueryInputView) selectIndex(idx int) {
 
 	var index = inst.selected()
 	inst.pkInput.SetLabel(keyLabel("PK", index.pkName))
-	inst.skInput.SetLabel(keyLabel("SK", index.skName))
+	var skLabel = keyLabel("SK", index.skName)
+	inst.skComparator.SetLabel(skLabel)
+	// The label is part of the drop down, so its width changes with the key
+	inst.skRow.ResizeItem(inst.skComparator, tview.TaggedStringWidth(skLabel)+sortKeyFieldWidth, 0)
 }
 
 func keyLabel(prefix string, name string) string {
@@ -298,10 +407,35 @@ func (inst *DynamoDBQueryInputView) GetSelectedIndexName() string {
 	return inst.selected().name
 }
 
+// sortKeyCondition is the condition on the sort key, which is not set when
+// there is no value for it or the index has no sort key
+func (inst *DynamoDBQueryInputView) sortKeyCondition() (expression.KeyConditionBuilder, bool) {
+	var sk = strings.TrimSpace(inst.skInput.GetText())
+	var index = inst.selected()
+	if len(sk) == 0 || len(index.skName) == 0 {
+		return expression.KeyConditionBuilder{}, false
+	}
+
+	var key = expression.Key(index.skName)
+	var value = expression.Value(sk)
+	switch inst.skComparator.Selected() {
+	case "lt":
+		return key.LessThan(value), true
+	case "lte":
+		return key.LessThanEqual(value), true
+	case "gt":
+		return key.GreaterThan(value), true
+	case "gte":
+		return key.GreaterThanEqual(value), true
+	case "begins":
+		return key.BeginsWith(sk), true
+	default:
+		return key.Equal(value), true
+	}
+}
+
 func (inst *DynamoDBQueryInputView) GenerateQueryExpression() (expression.Expression, error) {
 	var pk = strings.TrimSpace(inst.pkInput.GetText())
-	var sk = strings.TrimSpace(inst.skInput.GetText())
-	var comp = strings.TrimSpace(strings.ToLower(inst.skComparatorInput.GetText()))
 
 	if len(pk) == 0 {
 		return expression.Expression{}, errors.NewDDBViewError(
@@ -321,44 +455,8 @@ func (inst *DynamoDBQueryInputView) GenerateQueryExpression() (expression.Expres
 	var keyCond = expression.
 		Key(index.pkName).Equal(expression.Value(pk))
 
-	if len(sk) > 0 && len(index.skName) > 0 && len(comp) > 0 {
-		switch comp {
-		case "eq":
-			keyCond = keyCond.And(expression.
-				Key(index.skName).
-				Equal(expression.Value(sk)),
-			)
-		case "lt":
-			keyCond = keyCond.And(expression.
-				Key(index.skName).
-				LessThan(expression.Value(sk)),
-			)
-		case "gt":
-			keyCond = keyCond.And(expression.
-				Key(index.skName).
-				GreaterThan(expression.Value(sk)),
-			)
-		case "lte":
-			keyCond = keyCond.And(expression.
-				Key(index.skName).
-				LessThanEqual(expression.Value(sk)),
-			)
-		case "gte":
-			keyCond = keyCond.And(expression.
-				Key(index.skName).
-				GreaterThanEqual(expression.Value(sk)),
-			)
-		case "begins":
-			keyCond = keyCond.And(expression.
-				Key(index.skName).
-				BeginsWith(sk),
-			)
-		default:
-			return expression.Expression{}, errors.NewDDBViewError(
-				errors.InvalidOption,
-				"Invalid condition",
-			)
-		}
+	if skCond, ok := inst.sortKeyCondition(); ok {
+		keyCond = keyCond.And(skCond)
 	}
 
 	var exprBuilder = expression.NewBuilder()
@@ -381,25 +479,38 @@ func (inst *DynamoDBQueryInputView) GenerateQueryExpression() (expression.Expres
 	return expr, err
 }
 
+// Summary describes the query as it is entered, such as
+// `Query byEmail: email = "a@b.c", filter: age > 18`
+func (inst *DynamoDBQueryInputView) Summary() string {
+	var index = inst.selected()
+	var summary = "Query"
+	if len(index.name) > 0 {
+		summary += " " + index.name
+	}
+
+	summary += fmt.Sprintf(": %s = %q", index.pkName, strings.TrimSpace(inst.pkInput.GetText()))
+	if _, ok := inst.sortKeyCondition(); ok {
+		summary += fmt.Sprintf(" and %s %s %q",
+			index.skName, inst.skComparator.SelectedLabel(), strings.TrimSpace(inst.skInput.GetText()),
+		)
+	}
+
+	if !inst.filterView.IsEmpty() {
+		summary += ", filter: " + inst.filterView.Summary()
+	}
+	return summary
+}
+
 func (inst *DynamoDBQueryInputView) SetSelectedTable(tableName string) {
 	inst.tableName = tableName
 }
 
-type FloatingDDBQueryInputView struct {
-	*tview.Flex
-	Input *DynamoDBQueryInputView
+func (inst *DynamoDBQueryInputView) NavigateWithin(key tcell.Key) bool {
+	return inst.navigator.NavigateWithin(key)
 }
 
-func NewFloatingDDBQueryInputView(appContext *core.AppContext) *FloatingDDBQueryInputView {
-	var queryView = NewDynamoDBQueryInputView(appContext)
-	return &FloatingDDBQueryInputView{
-		Flex:  core.FloatingView("Query", queryView, 70, 12),
-		Input: queryView,
-	}
-}
-
-func (inst *FloatingDDBQueryInputView) GetLastFocusedView() tview.Primitive {
-	return inst.Input.navigator.GetLastFocusedView()
+func (inst *DynamoDBQueryInputView) FocusFrom(key tcell.Key) {
+	inst.navigator.FocusFrom(key)
 }
 
 type FilterInput struct {
@@ -410,88 +521,112 @@ type FilterInput struct {
 	Value2        any
 }
 
+// FilterInputView is a condition on one attribute. Its type sets which
+// conditions can be chosen, and the condition how many values are asked for.
 type FilterInputView struct {
 	*tview.Flex
 	AttributeNameInput *core.InputField
-	AttributeTypeInput *core.InputField
-	Condition          *core.InputField
+	TypeDropDown       *choiceDropDown
+	ConditionDropDown  *choiceDropDown
 	Value1             *core.InputField
 	Value2             *core.InputField
 
-	navigator *core.ViewNavigation2D
-	appCtx    *core.AppContext
+	valuesLine *tview.Flex
+	spacer     *tview.Box
+	navigator  *core.ViewNavigation2D
+	appCtx     *core.AppContext
 }
 
 func NewFilterInputView(appContext *core.AppContext) *FilterInputView {
 	var attrNameInput = core.NewInputField(appContext.Theme)
-	var attrTypeInput = core.NewInputField(appContext.Theme)
-	var conditionInput = core.NewInputField(appContext.Theme)
+	var typeDropDown = newChoiceDropDown(appContext.Theme, "Type ", 6)
+	var conditionDropDown = newChoiceDropDown(appContext.Theme, "Condition ", 11)
 	var value1Input = core.NewInputField(appContext.Theme)
 	var value2Input = core.NewInputField(appContext.Theme)
 
 	attrNameInput.SetLabel("Attribute ")
-	attrTypeInput.SetLabel("Type ")
-	conditionInput.SetLabel("Condition ")
 	value1Input.SetLabel("Value ")
 	value2Input.SetLabel("Value ")
 
 	var spacerView = tview.NewBox()
-	var line2View = tview.NewFlex().SetDirection(tview.FlexColumn).
-		AddItem(spacerView, 0, 1, false)
+	var valuesLine = tview.NewFlex().SetDirection(tview.FlexColumn)
 	var line1View = tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(attrNameInput, 0, 1, true).
 		AddItem(spacerView, 1, 0, false).
-		AddItem(attrTypeInput, 13, 0, true).
+		AddItem(typeDropDown, 11, 0, true).
 		AddItem(spacerView, 1, 0, false).
-		AddItem(conditionInput, 18, 0, true)
+		AddItem(conditionDropDown, 21, 0, true)
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(line1View, 1, 0, true).
-		AddItem(line2View, 1, 0, true)
+		AddItem(valuesLine, 1, 0, true)
 
-	var navigator = core.NewViewNavigation2D(wrapper,
-		[][]core.View{
-			{attrNameInput, attrTypeInput, conditionInput},
-		},
-		appContext.App,
-	)
-
-	conditionInput.SetDoneFunc(func(key tcell.Key) {
-		var condValue = conditionInput.GetText()
-		line2View.Clear()
-		var firstRow = []core.View{attrNameInput, attrTypeInput, conditionInput}
-
-		// Read the same way as when the filter is parsed
-		var cond, _ = DynamoDBConditionFromString(strings.TrimSpace(strings.ToLower(condValue)))
-
-		switch cond {
-		case Exists, NotExists:
-			navigator.UpdateOrderedViews([][]core.View{firstRow}, 0)
-			line2View.AddItem(spacerView, 0, 1, false)
-		case Between:
-			line2View.
-				AddItem(value1Input, 0, 1, false).
-				AddItem(spacerView, 1, 0, false).
-				AddItem(value2Input, 0, 1, false)
-			navigator.UpdateOrderedViews([][]core.View{firstRow, {value1Input, value2Input}}, 0)
-		default:
-			navigator.UpdateOrderedViews([][]core.View{firstRow, {value1Input}}, 0)
-			line2View.AddItem(value1Input, 0, 1, false)
-		}
-		navigator.SetFocusedRow(0)
-	})
-
-	return &FilterInputView{
+	var view = &FilterInputView{
 		Flex:               wrapper,
 		AttributeNameInput: attrNameInput,
-		AttributeTypeInput: attrTypeInput,
-		Condition:          conditionInput,
+		TypeDropDown:       typeDropDown,
+		ConditionDropDown:  conditionDropDown,
 		Value1:             value1Input,
 		Value2:             value2Input,
 
-		appCtx:    appContext,
-		navigator: navigator,
+		valuesLine: valuesLine,
+		spacer:     spacerView,
+		navigator:  core.NewViewNavigation2D(wrapper, nil, appContext.App),
+		appCtx:     appContext,
 	}
+
+	typeDropDown.onChange = func(string) { view.listConditions() }
+	conditionDropDown.onChange = func(string) { view.showValueInputs() }
+	typeDropDown.SetChoices(typeChoices, "string")
+
+	return view
+}
+
+// listConditions lists the conditions of the selected type, keeping the one
+// selected when the type has it
+func (inst *FilterInputView) listConditions() {
+	var dataType, err = DynamoDBDataTypeString(inst.TypeDropDown.Selected())
+	if err != nil {
+		return
+	}
+	inst.ConditionDropDown.SetChoices(conditionChoicesFor(dataType), inst.ConditionDropDown.Selected())
+}
+
+// showValueInputs shows as many value inputs as the selected condition takes
+func (inst *FilterInputView) showValueInputs() {
+	var firstRow = []core.View{inst.AttributeNameInput, inst.TypeDropDown, inst.ConditionDropDown}
+	var rows [][]core.View
+
+	inst.valuesLine.Clear()
+	var cond, _ = DynamoDBConditionFromString(inst.ConditionDropDown.Selected())
+	switch cond {
+	case Exists, NotExists:
+		rows = [][]core.View{firstRow}
+		inst.valuesLine.AddItem(inst.spacer, 0, 1, false)
+	case Between:
+		inst.valuesLine.
+			AddItem(inst.Value1, 0, 1, false).
+			AddItem(inst.spacer, 1, 0, false).
+			AddItem(inst.Value2, 0, 1, false)
+		rows = [][]core.View{firstRow, {inst.Value1, inst.Value2}}
+	default:
+		inst.valuesLine.AddItem(inst.Value1, 0, 1, false)
+		rows = [][]core.View{firstRow, {inst.Value1}}
+	}
+	inst.navigator.UpdateOrderedViews(rows, 0)
+	inst.navigator.SetFocusedRow(0)
+}
+
+// valueCount is how many values the selected condition takes
+func (inst *FilterInputView) valueCount() int {
+	var cond, _ = DynamoDBConditionFromString(inst.ConditionDropDown.Selected())
+	switch cond {
+	case Exists, NotExists:
+		return 0
+	case Between:
+		return 2
+	}
+	return 1
 }
 
 func (inst *FilterInputView) NavigateWithin(key tcell.Key) bool {
@@ -502,12 +637,12 @@ func (inst *FilterInputView) FocusFrom(key tcell.Key) {
 	inst.navigator.FocusFrom(key)
 }
 
-// IsEmpty is true when none of the fields of the filter are filled in, so
-// there is no filter to apply.
+// IsEmpty is true when neither the attribute nor the values the condition
+// takes are filled in, so there is no filter to apply. The type and the
+// condition always have a choice, so they don't count.
 func (inst *FilterInputView) IsEmpty() bool {
-	for _, input := range []*core.InputField{
-		inst.AttributeNameInput, inst.AttributeTypeInput, inst.Condition, inst.Value1, inst.Value2,
-	} {
+	var inputs = []*core.InputField{inst.AttributeNameInput, inst.Value1, inst.Value2}
+	for _, input := range inputs[:1+inst.valueCount()] {
 		if len(strings.TrimSpace(input.GetText())) > 0 {
 			return false
 		}
@@ -540,10 +675,8 @@ func (inst *FilterInputView) parseValue(value string, dataType DynamoDBDataType)
 
 func (inst *FilterInputView) parseInputFields() (FilterInput, error) {
 	var attrName = strings.TrimSpace(inst.AttributeNameInput.GetText())
-	var attrType = strings.ToLower(inst.AttributeTypeInput.GetText())
 	var attrValue1 = strings.TrimSpace(inst.Value1.GetText())
 	var attrValue2 = strings.TrimSpace(inst.Value2.GetText())
-	var cond = strings.TrimSpace(strings.ToLower(inst.Condition.GetText()))
 
 	var err error = nil
 	var filterInput = FilterInput{}
@@ -555,11 +688,11 @@ func (inst *FilterInputView) parseInputFields() (FilterInput, error) {
 		)
 	}
 
-	if filterInput.AttributeType, err = DynamoDBDataTypeString(attrType); err != nil {
+	if filterInput.AttributeType, err = DynamoDBDataTypeString(inst.TypeDropDown.Selected()); err != nil {
 		return filterInput, err
 	}
 
-	if filterInput.Condition, err = DynamoDBConditionFromString(cond); err != nil {
+	if filterInput.Condition, err = DynamoDBConditionFromString(inst.ConditionDropDown.Selected()); err != nil {
 		return filterInput, err
 	}
 
@@ -650,15 +783,34 @@ func (inst *FilterInputView) GenerateFilterCondition() (expression.ConditionBuil
 	return filterCond, nil
 }
 
+// Summary describes the filter as it is entered, such as `age > 18`. String
+// values are quoted.
+func (inst *FilterInputView) Summary() string {
+	var value = func(input *core.InputField) string {
+		var text = strings.TrimSpace(input.GetText())
+		if inst.TypeDropDown.Selected() == "string" {
+			return strconv.Quote(text)
+		}
+		return text
+	}
+
+	var summary = strings.TrimSpace(inst.AttributeNameInput.GetText()) + " " + inst.ConditionDropDown.SelectedLabel()
+	switch inst.valueCount() {
+	case 1:
+		summary += " " + value(inst.Value1)
+	case 2:
+		summary += " " + value(inst.Value1) + " and " + value(inst.Value2)
+	}
+	return summary
+}
+
 type DynamoDBScanInputView struct {
 	*tview.Flex
-	ScanDoneButton   *core.Button
-	ScanCancelButton *core.Button
+	RunButton *core.Button
 
 	appCtx                   *core.AppContext
 	filterInputViews         [3]*FilterInputView
 	projectedAttributesInput *core.InputField
-	projectedAttributes      []string
 	tableName                string
 	indexDropDown            *core.DropDown
 	indexes                  []queryIndex
@@ -673,9 +825,7 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 		NewFilterInputView(appContext),
 	}
 
-	var separater = tview.NewBox()
-	var doneButton = core.NewButton("Done", appContext.Theme)
-	var cancelButton = core.NewButton("Cancel", appContext.Theme)
+	var runButton = core.NewButton("Run", appContext.Theme)
 	var indexDropDown = core.NewDropDown(appContext.Theme)
 	indexDropDown.SetLabel("Index ")
 	var projAttrInput = core.NewInputField(appContext.Theme)
@@ -685,23 +835,16 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(indexDropDown, 1, 0, false).
-		AddItem(separater, 0, 1, false).
-		AddItem(projAttrInput, 1, 0, false).
-		AddItem(separater, 0, 1, false)
+		AddItem(projAttrInput, 1, 0, false)
 
 	for _, view := range filterInputViews {
-		wrapper.
-			AddItem(view, 2, 0, true).
-			AddItem(separater, 0, 1, false)
+		wrapper.AddItem(view, 2, 0, true)
 	}
 
-	wrapper.AddItem(
-		tview.NewFlex().SetDirection(tview.FlexColumn).
-			AddItem(doneButton, 0, 1, true).
-			AddItem(separater, 1, 0, false).
-			AddItem(cancelButton, 0, 1, true),
-		1, 0, true,
-	)
+	wrapper.
+		AddItem(runButton, 1, 0, true).
+		AddItem(tview.NewBox(), 0, 1, false)
+	wrapper.SetBorder(true).SetTitle("Scan").SetTitleAlign(tview.AlignLeft)
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
@@ -710,20 +853,20 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 			{filterInputViews[0]},
 			{filterInputViews[1]},
 			{filterInputViews[2]},
-			{doneButton, cancelButton},
+			{runButton},
 		},
 		appContext.App,
 	)
+	// The first filter is what a scan needs first
+	navigator.SetFocusedRow(2)
 
 	var view = &DynamoDBScanInputView{
-		Flex:             wrapper,
-		ScanDoneButton:   doneButton,
-		ScanCancelButton: cancelButton,
+		Flex:      wrapper,
+		RunButton: runButton,
 
 		appCtx:                   appContext,
 		filterInputViews:         filterInputViews,
 		projectedAttributesInput: projAttrInput,
-		projectedAttributes:      nil,
 		tableName:                "",
 		indexDropDown:            indexDropDown,
 		navigator:                navigator,
@@ -780,13 +923,12 @@ func (inst *DynamoDBScanInputView) GenerateScanExpression() (expression.Expressi
 		hasExpression = true
 	}
 
-	var projectionText = strings.TrimSpace(inst.projectedAttributesInput.GetText())
-	if atterStrings := strings.Split(projectionText, ","); len(atterStrings[0]) > 0 {
-		var names = []expression.NameBuilder{}
-		for _, attr := range atterStrings {
-			names = append(names, expression.Name(attr))
+	if names := inst.projectedAttributes(); len(names) > 0 {
+		var nameBuilders = []expression.NameBuilder{}
+		for _, attr := range names {
+			nameBuilders = append(nameBuilders, expression.Name(attr))
 		}
-		var projection = expression.NamesList(names[0], names[1:]...)
+		var projection = expression.NamesList(nameBuilders[0], nameBuilders[1:]...)
 		exprBuilder = exprBuilder.WithProjection(projection)
 		hasExpression = true
 	}
@@ -805,39 +947,55 @@ func (inst *DynamoDBScanInputView) GenerateScanExpression() (expression.Expressi
 	return expr, nil
 }
 
+// projectedAttributes are the names of the attributes to read, none for all
+func (inst *DynamoDBScanInputView) projectedAttributes() []string {
+	var projectionText = strings.TrimSpace(inst.projectedAttributesInput.GetText())
+	if len(projectionText) == 0 {
+		return nil
+	}
+	var names = strings.Split(projectionText, ",")
+	if len(names[0]) == 0 {
+		return nil
+	}
+	return names
+}
+
+// Summary describes the scan as it is entered, such as
+// `Scan byTeam: age > 18 and name exists, attributes: id,name`
+func (inst *DynamoDBScanInputView) Summary() string {
+	var summary = "Scan"
+	if name := inst.GetSelectedIndexName(); len(name) > 0 {
+		summary += " " + name
+	}
+
+	var parts []string
+	var filters []string
+	for _, filterView := range inst.filterInputViews {
+		if !filterView.IsEmpty() {
+			filters = append(filters, filterView.Summary())
+		}
+	}
+	if len(filters) > 0 {
+		parts = append(parts, strings.Join(filters, " and "))
+	}
+	if names := inst.projectedAttributes(); len(names) > 0 {
+		parts = append(parts, "attributes: "+strings.Join(names, ","))
+	}
+
+	if len(parts) > 0 {
+		summary += ": " + strings.Join(parts, ", ")
+	}
+	return summary
+}
+
 func (inst *DynamoDBScanInputView) SetSelectedTable(tableName string) {
 	inst.tableName = tableName
 }
 
-type FloatingDDBScanInputView struct {
-	*tview.Flex
-	Input *DynamoDBScanInputView
+func (inst *DynamoDBScanInputView) NavigateWithin(key tcell.Key) bool {
+	return inst.navigator.NavigateWithin(key)
 }
 
-func NewFloatingDDBScanInputView(appContext *core.AppContext) *FloatingDDBScanInputView {
-	var scanView = NewDynamoDBScanInputView(appContext)
-	return &FloatingDDBScanInputView{
-		Flex:  core.FloatingView("Scan", scanView, 70, 13),
-		Input: scanView,
-	}
-}
-
-func (inst *FloatingDDBScanInputView) GetLastFocusedView() tview.Primitive {
-	return inst.Input.navigator.GetLastFocusedView()
-}
-
-func (inst *FloatingDDBQueryInputView) NavigateWithin(key tcell.Key) bool {
-	return inst.Input.navigator.NavigateWithin(key)
-}
-
-func (inst *FloatingDDBQueryInputView) FocusFrom(key tcell.Key) {
-	inst.Input.navigator.FocusFrom(key)
-}
-
-func (inst *FloatingDDBScanInputView) NavigateWithin(key tcell.Key) bool {
-	return inst.Input.navigator.NavigateWithin(key)
-}
-
-func (inst *FloatingDDBScanInputView) FocusFrom(key tcell.Key) {
-	inst.Input.navigator.FocusFrom(key)
+func (inst *DynamoDBScanInputView) FocusFrom(key tcell.Key) {
+	inst.navigator.FocusFrom(key)
 }

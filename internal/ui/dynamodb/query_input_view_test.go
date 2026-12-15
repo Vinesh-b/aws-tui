@@ -21,7 +21,7 @@ func newQueryView(fields queryFields) *DynamoDBQueryInputView {
 	view.SetKeySchema(newTableDescription("users", hashKey("id"), rangeKey("ts")))
 	view.pkInput.SetText(fields.pk)
 	view.skInput.SetText(fields.sk)
-	view.skComparatorInput.SetText(fields.comparator)
+	selectChoice(view.skComparator, fields.comparator)
 	setFilterFields(view.filterView, fields.filter)
 	return view
 }
@@ -53,7 +53,6 @@ func TestQueryInputView__SortKeyComparators(t *testing.T) {
 		{"lte", "(#0 = :0) AND (#1 <= :1)"},
 		{"gte", "(#0 = :0) AND (#1 >= :1)"},
 		{"begins", "(#0 = :0) AND (begins_with (#1, :1))"},
-		{" BEGINS ", "(#0 = :0) AND (begins_with (#1, :1))"},
 	}
 
 	for _, tt := range tests {
@@ -78,7 +77,6 @@ func TestQueryInputView__SortKeyIgnoredWhenIncomplete(t *testing.T) {
 		fields queryFields
 	}{
 		{"no sort key value", queryFields{pk: "u", comparator: "eq"}},
-		{"no comparator", queryFields{pk: "u", sk: "2024"}},
 	}
 
 	for _, tt := range tests {
@@ -105,11 +103,6 @@ func TestQueryInputView__Errors(t *testing.T) {
 			"missing partition key",
 			queryFields{pk: "  "},
 			"MISSING_REQUIRED_INPUT: Partition Key value not provided",
-		},
-		{
-			"unknown comparator",
-			queryFields{pk: "u", sk: "2024", comparator: "like"},
-			"INVALID_OPTION: Invalid condition",
 		},
 	}
 
@@ -320,7 +313,43 @@ func TestQueryInputView__LsiSortKeyIsUsedInKeyCondition(t *testing.T) {
 	if !slices.Contains(names, "id") || !slices.Contains(names, "score") || slices.Contains(names, "ts") {
 		t.Errorf("names = %v, want id and score only", names)
 	}
-	if got := view.skInput.GetLabel(); got != "SK (score) " {
+	if got := view.skComparator.GetLabel(); got != "SK (score) " {
 		t.Errorf("sk label = %q, want %q", got, "SK (score) ")
+	}
+}
+
+func TestQueryInputView__Summary(t *testing.T) {
+	var tests = []struct {
+		name   string
+		fields queryFields
+		want   string
+	}{
+		{"partition key", queryFields{pk: "u1"}, `Query: id = "u1"`},
+		{"sort key", queryFields{pk: "u1", sk: "2024", comparator: "begins"}, `Query: id = "u1" and ts begins with "2024"`},
+		{
+			"filter",
+			queryFields{pk: "u1", filter: filterFields{"age", "number", "gte", "18", ""}},
+			`Query: id = "u1", filter: age ≥ 18`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := newQueryView(tt.fields).Summary(); got != tt.want {
+				t.Errorf("summary = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestQueryInputView__SummaryNamesTheIndex(t *testing.T) {
+	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+	view.SetKeySchema(newDescriptionWithGsi())
+	view.indexDropDown.SetCurrentOption(2)
+	view.pkInput.SetText("dev")
+	view.skInput.SetText("2024")
+	selectChoice(view.skComparator, "gt")
+
+	if got, want := view.Summary(), `Query byTeam: team = "dev" and joined > "2024"`; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
 	}
 }

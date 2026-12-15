@@ -1,12 +1,10 @@
 package dynamodb
 
 import (
+	"slices"
 	"testing"
 
 	"aws-tui/internal/ui/core"
-
-	"github.com/gdamore/tcell/v2"
-	"github.com/rivo/tview"
 )
 
 func TestFilterInputView__ParseInputFields(t *testing.T) {
@@ -41,8 +39,8 @@ func TestFilterInputView__ParseInputFields(t *testing.T) {
 			FilterInput{"name", String, Exists, nil, nil},
 		},
 		{
-			"input is trimmed and case insensitive",
-			filterFields{"  name ", "STRING", " EQ ", " alice ", ""},
+			"input is trimmed",
+			filterFields{"  name ", "string", "eq", " alice ", ""},
 			FilterInput{"name", String, Equals, "alice", nil},
 		},
 	}
@@ -71,21 +69,6 @@ func TestFilterInputView__ParseInputFieldsErrors(t *testing.T) {
 			"missing attribute name",
 			filterFields{"", "string", "eq", "x", ""},
 			"MISSING_REQUIRED_INPUT: Attribute name not set",
-		},
-		{
-			"unknown data type",
-			filterFields{"a", "text", "eq", "x", ""},
-			"INVALID_OPTION: Invalid data type set",
-		},
-		{
-			"unknown condition",
-			filterFields{"a", "string", "like", "x", ""},
-			"INVALID_OPTION: Invalid condition set",
-		},
-		{
-			"condition not supported by type",
-			filterFields{"a", "bool", "lt", "true", ""},
-			"INVALID_OPTION: Attribute type does not support given condition",
 		},
 		{
 			"missing value",
@@ -164,20 +147,9 @@ func TestFilterInputView__GenerateFilterConditionPropagatesInputError(t *testing
 }
 
 // valueInputsShown are the value inputs on the second line of the filter
-// once the condition is entered
-func valueInputsShown(t *testing.T, condition string) []*core.InputField {
-	t.Helper()
-	var view = newFilterView(filterFields{"name", "string", condition, "", ""})
-	view.Condition.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
-
-	var line2 = view.GetItem(1).(*tview.Flex)
-	var shown []*core.InputField
-	for i := range line2.GetItemCount() {
-		if input, ok := line2.GetItem(i).(*core.InputField); ok {
-			shown = append(shown, input)
-		}
-	}
-	return shown
+// with the condition chosen
+func valueInputsShown(condition string) []*core.InputField {
+	return valueInputsOf(newFilterView(filterFields{"name", "string", condition, "", ""}))
 }
 
 func TestFilterInputView__ValueInputsMatchTheCondition(t *testing.T) {
@@ -187,15 +159,111 @@ func TestFilterInputView__ValueInputsMatchTheCondition(t *testing.T) {
 	}{
 		{"exists", 0},
 		{"nexists", 0},
-		{" Exists ", 0},
 		{"eq", 1},
 		{"begins", 1},
 		{"between", 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.condition, func(t *testing.T) {
-			if got := valueInputsShown(t, tt.condition); len(got) != tt.want {
+			if got := valueInputsShown(tt.condition); len(got) != tt.want {
 				t.Errorf("value inputs shown = %d, want %d", len(got), tt.want)
+			}
+		})
+	}
+}
+
+func choiceLabels(dropDown *choiceDropDown) []string {
+	var labels []string
+	for _, option := range dropDown.choices {
+		labels = append(labels, option.label)
+	}
+	return labels
+}
+
+func TestFilterInputView__ConditionsAreThoseOfTheType(t *testing.T) {
+	var tests = []struct {
+		dataType string
+		want     []string
+	}{
+		{"string", []string{"=", "≠", "<", "≤", ">", "≥", "begins with", "contains", "between", "exists", "not exists"}},
+		{"number", []string{"=", "≠", "<", "≤", ">", "≥", "between", "exists", "not exists"}},
+		{"bool", []string{"=", "≠", "exists", "not exists"}},
+		{"null", []string{"exists", "not exists"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dataType, func(t *testing.T) {
+			var view = newFilterView(filterFields{dataType: tt.dataType})
+
+			if got := choiceLabels(view.ConditionDropDown); !slices.Equal(got, tt.want) {
+				t.Errorf("conditions = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFilterInputView__ConditionIsKeptWhenTheTypeHasIt(t *testing.T) {
+	var view = newFilterView(filterFields{dataType: "string", condition: "exists"})
+
+	selectChoice(view.TypeDropDown, "number")
+	if got := view.ConditionDropDown.Selected(); got != "exists" {
+		t.Errorf("condition = %q, want exists to be kept", got)
+	}
+
+	selectChoice(view.ConditionDropDown, "between")
+	selectChoice(view.TypeDropDown, "bool")
+	if got := view.ConditionDropDown.Selected(); got != "eq" {
+		t.Errorf("condition = %q, want the first of bool for between", got)
+	}
+	if got := len(valueInputsOf(view)); got != 1 {
+		t.Errorf("value inputs shown = %d, want 1 for =", got)
+	}
+}
+
+func valueInputsOf(view *FilterInputView) []*core.InputField {
+	var shown []*core.InputField
+	for i := range view.valuesLine.GetItemCount() {
+		if input, ok := view.valuesLine.GetItem(i).(*core.InputField); ok {
+			shown = append(shown, input)
+		}
+	}
+	return shown
+}
+
+func TestFilterInputView__IsEmpty(t *testing.T) {
+	var tests = []struct {
+		name   string
+		fields filterFields
+		want   bool
+	}{
+		{"nothing entered", filterFields{}, true},
+		{"type and condition only", filterFields{dataType: "number", condition: "gt"}, true},
+		{"attribute", filterFields{name: "age"}, false},
+		{"value", filterFields{value1: "18"}, false},
+		{"value hidden by exists", filterFields{condition: "exists", value1: "18"}, true},
+		{"second value of between", filterFields{dataType: "number", condition: "between", value2: "5"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := newFilterView(tt.fields).IsEmpty(); got != tt.want {
+				t.Errorf("IsEmpty = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFilterInputView__Summary(t *testing.T) {
+	var tests = []struct {
+		fields filterFields
+		want   string
+	}{
+		{filterFields{"name", "string", "begins", "al", ""}, `name begins with "al"`},
+		{filterFields{"age", "number", "between", "1", "5"}, "age between 1 and 5"},
+		{filterFields{"gone", "string", "nexists", "", ""}, "gone not exists"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			if got := newFilterView(tt.fields).Summary(); got != tt.want {
+				t.Errorf("summary = %q, want %q", got, tt.want)
 			}
 		})
 	}

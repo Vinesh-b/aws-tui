@@ -1,6 +1,8 @@
 package dynamodb
 
 import (
+	"fmt"
+
 	"aws-tui/internal/ui/uitest"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,12 +19,21 @@ func newFilterView(fields filterFields) *FilterInputView {
 	return view
 }
 
+// setFilterFields fills in the filter. The type and the condition are chosen
+// by code, and left as they are when empty.
 func setFilterFields(view *FilterInputView, fields filterFields) {
 	view.AttributeNameInput.SetText(fields.name)
-	view.AttributeTypeInput.SetText(fields.dataType)
-	view.Condition.SetText(fields.condition)
+	selectChoice(view.TypeDropDown, fields.dataType)
+	selectChoice(view.ConditionDropDown, fields.condition)
 	view.Value1.SetText(fields.value1)
 	view.Value2.SetText(fields.value2)
+}
+
+// selectChoice chooses the code in the drop down, which must have it
+func selectChoice(dropDown *choiceDropDown, code string) {
+	if len(code) > 0 && !dropDown.Select(code) {
+		panic(fmt.Sprintf("no choice %q in the drop down", code))
+	}
 }
 
 func newTableDescription(name string, keySchema ...types.KeySchemaElement) *types.TableDescription {

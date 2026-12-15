@@ -93,10 +93,10 @@ func TestGenericTable__QueryRunsAgainstSelectedGsi(t *testing.T) {
 	// it to finish before starting the next one.
 	uitest.OnUI(t, serviceCtx.App, func() {
 		api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
-		var input = table.queryInputView.Input
+		var input = table.queryInputView
 		input.indexDropDown.SetCurrentOption(1)
 		input.pkInput.SetText("a@b.c")
-		input.QueryDoneButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
+		input.RunButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
 	})
 	uitest.Eventually(t, serviceCtx.App, rowsAre(3))
 
@@ -217,9 +217,9 @@ func TestGenericTable__ScanRunsAgainstSelectedIndex(t *testing.T) {
 
 	uitest.OnUI(t, serviceCtx.App, func() {
 		api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
-		var input = table.scanInputView.Input
+		var input = table.scanInputView
 		input.indexDropDown.SetCurrentOption(2)
-		input.ScanDoneButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
+		input.RunButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
 	})
 	uitest.Eventually(t, serviceCtx.App, rowsAre(3))
 

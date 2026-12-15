@@ -4,8 +4,6 @@ import (
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/core"
 
-	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
-
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -16,6 +14,8 @@ const (
 	DdbTabNameDetails DdbTabName = "Details"
 	DdbTabNameMessage DdbTabName = "Message"
 	DdbTabNameAddItem DdbTabName = "Add Item"
+	DdbTabNameQuery   DdbTabName = "Query"
+	DdbTabNameScan    DdbTabName = "Scan"
 )
 
 type DynamoDBDetailsPageView struct {
@@ -99,7 +99,13 @@ func NewDynamoDBItemsPageView(
 
 	var tabView = core.NewTabViewHorizontal(serviceCtx.AppContext).
 		AddAndSwitchToTab(DdbTabNameMessage, messageView, 0, 1, true).
-		AddTab(DdbTabNameAddItem, addItemView, 0, 1, true)
+		AddTab(DdbTabNameAddItem, addItemView, 0, 1, true).
+		AddTab(DdbTabNameQuery, itemsTable.queryInputView, 0, 1, true).
+		AddTab(DdbTabNameScan, itemsTable.scanInputView, 0, 1, true)
+
+	// The run key runs the search wherever the focus is in its form
+	tabView.GetTab(DdbTabNameQuery).SetRunFunc(itemsTable.RunQuery)
+	tabView.GetTab(DdbTabNameScan).SetRunFunc(itemsTable.RunScan)
 
 	const tabViewSize = 3
 	const itemsTableSize = 7
@@ -138,6 +144,7 @@ func NewDynamoDBItemsPageView(
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
 	}
 	expandItemView.ErrorMessageCallback = itemsTable.ErrorMessageCallback
+	itemsTable.SetShowSearchFormFunc(view.ShowSearchForm)
 
 	view.InitViewNavigation([][]core.View{{mainPage}})
 
@@ -148,9 +155,19 @@ func (inst *DynamoDBItemsPageView) LoadTableItems(tableName string) {
 	inst.ItemsTable.SetSelectedTable(tableName)
 	inst.AddItemView.SetSelectedTable(tableName)
 	inst.UpdateItemView.SetSelectedTable(tableName)
-	// Opening a table scans the table itself, not the index of the last search
-	inst.ItemsTable.searchIndexName = ""
-	inst.ItemsTable.ExecuteSearch(DDBTableScan, expression.Expression{}, true)
+	// Opening a table scans the table itself, not the last search
+	inst.ItemsTable.ClearSearch()
+}
+
+// ShowSearchForm switches to the tab of the form of the operation and moves
+// into it
+func (inst *DynamoDBItemsPageView) ShowSearchForm(op DDBTableOp) {
+	var tabName = DdbTabNameScan
+	if op == DDBTableQuery {
+		tabName = DdbTabNameQuery
+	}
+	inst.TabView.SwitchToTab(tabName)
+	inst.TabView.FocusFrom(0)
 }
 
 func NewDynamoDBHomeView(appCtx *core.AppContext, api awsapi.DynamoDBApi) core.ServicePage {

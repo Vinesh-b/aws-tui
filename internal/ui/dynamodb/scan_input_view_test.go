@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"aws-tui/internal/ui/core"
@@ -93,13 +94,13 @@ func TestScanInputView__CombinesValidFiltersWithAnd(t *testing.T) {
 func TestScanInputView__InvalidFilterIsAnError(t *testing.T) {
 	var view = newScanView("",
 		filterFields{"age", "number", "gt", "18", ""},
-		filterFields{"name", "string", "like", "x", ""},
+		filterFields{"name", "number", "eq", "x", ""},
 	)
 
 	var _, err = view.GenerateScanExpression()
 
-	if err == nil || err.Error() != "Filter 2: INVALID_OPTION: Invalid condition set" {
-		t.Errorf("error = %v, want the condition of filter 2 to be invalid", err)
+	if err == nil || !strings.HasPrefix(err.Error(), "Filter 2: INVALID_OPTION: Value 1 conversion failed") {
+		t.Errorf("error = %v, want the value of filter 2 to be invalid", err)
 	}
 }
 
@@ -159,12 +160,44 @@ func TestScanInputView__NavigatesIntoAndOutOfTheFilters(t *testing.T) {
 
 	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusRight)
 	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusRight)
-	if app.GetFocus() != first.Condition {
+	if app.GetFocus() != first.ConditionDropDown {
 		t.Fatalf("Expected focus on the condition of the first filter")
+	}
+
+	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusDown)
+	if app.GetFocus() != first.Value1 {
+		t.Fatalf("Expected focus on the value of the first filter")
 	}
 
 	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusDown)
 	if app.GetFocus() != second.AttributeNameInput {
 		t.Fatalf("Expected focus on the attribute of the second filter")
+	}
+}
+
+func TestScanInputView__Summary(t *testing.T) {
+	var tests = []struct {
+		name string
+		view *DynamoDBScanInputView
+		want string
+	}{
+		{"nothing", newScanView(""), "Scan"},
+		{"projection", newScanView("id,name"), "Scan: attributes: id,name"},
+		{
+			"filters",
+			newScanView("id",
+				filterFields{"age", "number", "gt", "18", ""},
+				filterFields{},
+				filterFields{"name", "string", "exists", "", ""},
+			),
+			"Scan: age > 18 and name exists, attributes: id",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.view.Summary(); got != tt.want {
+				t.Errorf("summary = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
