@@ -26,6 +26,7 @@ type CloudWatchMetricsApi interface {
 		start time.Time,
 		end time.Time,
 	) (types.MetricDataResult, error)
+	DescribeAlarmsForMetric(ctx context.Context, metric types.Metric) ([]types.MetricAlarm, error)
 }
 
 type cloudWatchMetricsApi struct {
@@ -126,5 +127,29 @@ func (inst *cloudWatchMetricsApi) GetMetricData(
 		}
 	}
 
+	return result, nil
+}
+
+// DescribeAlarmsForMetric returns the alarms on the metric with exactly its
+// dimensions, of any statistic and period, sorted by name.
+func (inst *cloudWatchMetricsApi) DescribeAlarmsForMetric(
+	ctx context.Context,
+	metric types.Metric,
+) ([]types.MetricAlarm, error) {
+	if err := requireArg("metric name", aws.ToString(metric.MetricName)); err != nil {
+		return nil, err
+	}
+
+	var output, err = inst.clients.cloudwatch.DescribeAlarmsForMetric(ctx, &cloudwatch.DescribeAlarmsForMetricInput{
+		MetricName: metric.MetricName,
+		Namespace:  metric.Namespace,
+		Dimensions: metric.Dimensions,
+	})
+	if err != nil {
+		return nil, inst.logErr(err)
+	}
+
+	var result = output.MetricAlarms
+	sortByKey(result, func(a types.MetricAlarm) *string { return a.AlarmName })
 	return result, nil
 }

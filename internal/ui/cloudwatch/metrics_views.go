@@ -4,6 +4,7 @@ import (
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/core"
 
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -60,12 +61,14 @@ func NewMetricsDetailsView(
 	const metricsTableSize = 3500
 
 	var tabView = core.NewTabViewHorizontal(serviceViewCtx.AppContext).
-		AddAndSwitchToTab(MetricTabNameDetails, metricDetailsTable, 0, 1, true).
-		AddTab(MetricTabNameChart, metricChartView, 0, 1, true)
+		AddAndSwitchToTab(MetricTabNameChart, metricChartView, 0, 1, true).
+		AddTab(MetricTabNameDetails, metricDetailsTable, 0, 1, true)
 
 	tabView.SetOnTabChangeFunc(func(tabName string, index int) {
 		metricChartView.SetVisible(tabName == MetricTabNameChart)
 	})
+	// The first tab is shown without a change of tab
+	metricChartView.SetVisible(true)
 
 	var mainPage = core.NewResizableView(
 		tabView, metricsTableSize,
@@ -102,7 +105,15 @@ func (inst *MetricDetailsView) InitInputCapture() {
 		inst.MetricDetailsTable.RefreshDetails(metric, false)
 	})
 	inst.MetricListTable.SetSelectionSettledFunc(func(row, column int) {
-		inst.MetricChartView.SetMetric(inst.MetricListTable.GetSelectedMetric())
+		var metric = inst.MetricListTable.GetSelectedMetric()
+		inst.MetricChartView.SetMetric(metric)
+		LoadMetricAlarms(
+			inst.serviceCtx, inst.MetricDetailsTable.Box, metric, inst.MetricDetailsTable.ErrorMessageCallback,
+			func(alarms []types.MetricAlarm, loaded bool) {
+				inst.MetricDetailsTable.SetAlarms(metric, alarms, loaded)
+				inst.MetricChartView.SetAlarms(metric, alarms)
+			},
+		)
 	})
 }
 

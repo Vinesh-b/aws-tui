@@ -104,5 +104,7 @@ func TestMetricDetailsTable__ListsNamespaceNameAndDimensions(t *testing.T) {
 		{"Dimensions"},
 		{"InstanceId", "i-1"},
 		{"AutoScalingGroup", "asg-1"},
+		{"Alarms"},
+		{"Loading..."},
 	})
 }

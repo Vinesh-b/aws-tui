@@ -49,6 +49,7 @@ type MetricChartView struct {
 	ErrorMessageCallback func(text string, a ...any)
 	serviceCtx           *core.ServiceContext[awsapi.CloudWatchMetricsApi]
 	metric               types.Metric
+	alarms               []types.MetricAlarm
 	statIdx              int
 	rangeIdx             int
 	periodIdx            int
@@ -142,6 +143,10 @@ func metricIdentity(metric types.Metric) string {
 // SetMetric selects the metric to chart. Nothing is requested until the chart
 // is visible.
 func (inst *MetricChartView) SetMetric(metric types.Metric) {
+	if metricIdentity(metric) != metricIdentity(inst.metric) {
+		inst.alarms = nil
+		inst.SetThresholds(nil)
+	}
 	inst.metric = metric
 	inst.loadedFor = ""
 
@@ -154,6 +159,43 @@ func (inst *MetricChartView) SetMetric(metric types.Metric) {
 		return
 	}
 	inst.showMessage("The chart loads when this tab is opened")
+}
+
+// SetAlarms gives the alarms on the metric, whose thresholds are drawn when
+// they are of the statistic charted. Alarms of another metric than the one
+// charted are ignored.
+func (inst *MetricChartView) SetAlarms(metric types.Metric, alarms []types.MetricAlarm) {
+	if metricIdentity(metric) != metricIdentity(inst.metric) {
+		return
+	}
+	inst.alarms = alarms
+	inst.applyThresholds()
+}
+
+// applyThresholds draws the thresholds of the alarms of the statistic charted.
+// A sum or a count depends on its period, so their alarms must also be of
+// the period charted.
+func (inst *MetricChartView) applyThresholds() {
+	var stat = chartStatistics[inst.statIdx]
+	var thresholds []core.ChartThreshold
+	for _, alarm := range inst.alarms {
+		if alarm.Threshold == nil || alarmStatistic(alarm) != stat {
+			continue
+		}
+		if isCountStatistic(stat) && aws.ToInt32(alarm.Period) != inst.periodSeconds() {
+			continue
+		}
+		thresholds = append(thresholds, core.ChartThreshold{
+			Value: *alarm.Threshold,
+			Label: fmt.Sprintf(
+				"%s %s %s",
+				aws.ToString(alarm.AlarmName),
+				comparisonSymbol(alarm.ComparisonOperator),
+				inst.FormatValue(*alarm.Threshold),
+			),
+		})
+	}
+	inst.SetThresholds(thresholds)
 }
 
 // SetStatistic picks the statistic used for the next load. Unknown statistics
@@ -176,6 +218,7 @@ func (inst *MetricChartView) SetVisible(visible bool) {
 
 func (inst *MetricChartView) reload() {
 	inst.loadedFor = ""
+	inst.applyThresholds()
 	if inst.visible {
 		inst.load()
 		return
@@ -198,6 +241,7 @@ func (inst *MetricChartView) load() {
 	}
 	inst.loadedFor = target
 	inst.showMessage("Loading...")
+	inst.applyThresholds()
 
 	var metric = inst.metric
 	var end = inst.now()

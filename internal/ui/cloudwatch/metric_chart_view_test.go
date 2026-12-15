@@ -2,6 +2,7 @@ package cloudwatch
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,7 +261,7 @@ func TestMetricChartView__ErrorIsReportedAndRetriedOnReopen(t *testing.T) {
 	awaitChartState(t, view, func() bool { return len(api.DataRequests()) == 2 })
 }
 
-func TestMetricsDetailsView__ChartTabOnlyRequestsOnceItIsOpened(t *testing.T) {
+func TestMetricsDetailsView__ChartIsTheFirstTabAndOnlyLoadsWhileShown(t *testing.T) {
 	var api = cloudwatchfake.NewMetrics(cloudwatchfake.WithMetricData(newMetricData(1, 2)))
 	var serviceCtx = uitest.NewServiceContextWith[awsapi.CloudWatchMetricsApi](api)
 	var view = NewMetricsDetailsView(
@@ -272,20 +273,20 @@ func TestMetricsDetailsView__ChartTabOnlyRequestsOnceItIsOpened(t *testing.T) {
 	uitest.ShowPage(t, serviceCtx.App, view)
 	uitest.OnUI(t, serviceCtx.App, func() {
 		view.MetricChartView.SetMetric(newMetric("AWS/Lambda", "Invocations"))
-		serviceCtx.App.SetFocus(view.MetricDetailsTable)
+		serviceCtx.App.SetFocus(view.MetricChartView)
 	})
-	if got := len(api.DataRequests()); got != 0 {
-		t.Fatalf("requested before the tab was opened: %d", got)
-	}
-
-	uitest.PressKey(t, serviceCtx.App, tcell.KeyTab)
-
 	uitest.Eventually(t, serviceCtx.App, func() bool { return len(view.MetricChartView.GetPoints()) == 2 })
+
+	// To the details, where the chart is hidden
 	uitest.PressKey(t, serviceCtx.App, tcell.KeyTab)
-	uitest.PressKey(t, serviceCtx.App, tcell.KeyTab)
-	if got := len(api.DataRequests()); got != 1 {
-		t.Errorf("requests after reopening = %d, want 1", got)
+	uitest.OnUI(t, serviceCtx.App, func() { view.MetricChartView.SetMetric(newMetric("AWS/Lambda", "Errors")) })
+	if got := api.Charted(); !slices.Equal(got, []string{"Invocations"}) {
+		t.Fatalf("charted while hidden = %v, want [Invocations]", got)
 	}
+
+	uitest.PressKey(t, serviceCtx.App, tcell.KeyTab)
+
+	uitest.Eventually(t, serviceCtx.App, func() bool { return slices.Equal(api.Charted(), []string{"Invocations", "Errors"}) })
 }
 
 func TestChartPoints__PairsTimestampsWithValues(t *testing.T) {

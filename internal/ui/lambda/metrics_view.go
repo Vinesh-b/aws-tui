@@ -147,6 +147,10 @@ func NewLambdaMetricsPageView(
 		var metric, stat = metricsTable.GetSelectedMetric()
 		metricChartView.SetStatistic(stat)
 		metricChartView.SetMetric(metric)
+		cloudwatch.LoadMetricAlarms(
+			serviceCtx, metricsTable.Box, metric, errorHandler,
+			func(alarms []types.MetricAlarm, loaded bool) { metricChartView.SetAlarms(metric, alarms) },
+		)
 	})
 
 	return view

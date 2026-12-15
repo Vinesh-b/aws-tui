@@ -28,14 +28,6 @@ func NewAlarmDetailsTable(
 	return view
 }
 
-// statistic is the standard statistic of the alarm, or the percentile it uses
-func (inst *AlarmDetailsTable) statistic() string {
-	if len(inst.data.Statistic) > 0 {
-		return string(inst.data.Statistic)
-	}
-	return aws.ToString(inst.data.ExtendedStatistic)
-}
-
 // dimensionLink is the ARN of the resource the dimension names, for the
 // services that can be opened. Alarms are in the account and region of what
 // they watch.
@@ -68,7 +60,7 @@ func (inst *AlarmDetailsTable) populateAlarmDetailsTable() {
 	var metric = []core.TableRow{
 		{"Namespace", aws.ToString(data.Namespace)},
 		{"Metric Name", aws.ToString(data.MetricName)},
-		{"Statistic", inst.statistic()},
+		{"Statistic", alarmStatistic(inst.data)},
 		{"Period (s)", core.FormatOptionalInt(data.Period)},
 	}
 	for _, dim := range data.Dimensions {

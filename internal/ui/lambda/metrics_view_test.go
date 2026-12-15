@@ -9,6 +9,7 @@ import (
 	"aws-tui/internal/ui/uitest"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	cwTypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 )
 
 func TestMetricsTable__ListsStandardMetrics(t *testing.T) {
@@ -90,4 +91,37 @@ func TestMetricsView__RowSelectionChangeLoadsMetricWithItsStatistic(t *testing.T
 	if req.MetricName != "Errors" || req.Stat != "Sum" {
 		t.Errorf("request = %s %s, want Errors Sum", req.MetricName, req.Stat)
 	}
+}
+
+func TestMetricsView__ChartShowsTheAlarmsOfTheFunctionMetric(t *testing.T) {
+	var errorsMetric = cwTypes.Metric{
+		Namespace:  aws.String("AWS/Lambda"),
+		MetricName: aws.String("Errors"),
+		Dimensions: []cwTypes.Dimension{{Name: aws.String("FunctionName"), Value: aws.String("orders-handler")}},
+	}
+	var api = cloudwatchfake.NewMetrics(cloudwatchfake.WithAlarmsForMetric([]cwTypes.MetricAlarm{{
+		AlarmName:          aws.String("orders-errors-alarm"),
+		Namespace:          errorsMetric.Namespace,
+		MetricName:         errorsMetric.MetricName,
+		Dimensions:         errorsMetric.Dimensions,
+		Statistic:          cwTypes.StatisticSum,
+		Period:             aws.Int32(60),
+		ComparisonOperator: cwTypes.ComparisonOperatorGreaterThanThreshold,
+		Threshold:          aws.Float64(5),
+	}}))
+	var serviceCtx = uitest.NewServiceContextWith[awsapi.CloudWatchMetricsApi](api)
+	var view = NewLambdaMetricsPageView(serviceCtx)
+	var app = serviceCtx.App
+	uitest.RunApp(t, app)
+
+	uitest.OnUI(t, app, func() {
+		view.SetVisible(true)
+		view.SetSelectedLambda("orders-handler")
+		view.MetricsTable.Select(2, 0)
+	})
+
+	uitest.Eventually(t, app, func() bool {
+		var thresholds = view.MetricChartView.GetThresholds()
+		return len(thresholds) == 1 && thresholds[0].Label == "orders-errors-alarm > 5"
+	})
 }

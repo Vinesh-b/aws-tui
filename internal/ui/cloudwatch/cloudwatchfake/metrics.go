@@ -34,6 +34,10 @@ type MetricsApi struct {
 	requests     []DataRequest
 	listRequests []string
 	dataHold     <-chan struct{}
+
+	alarms        []cwTypes.MetricAlarm
+	alarmsErr     error
+	alarmRequests []string
 }
 
 type MetricsOption func(*MetricsApi)
@@ -49,6 +53,17 @@ func WithMetricsErr(err error) MetricsOption { return func(f *MetricsApi) { f.er
 // WithMetricData sets the data GetMetricData gives, for any metric
 func WithMetricData(data cwTypes.MetricDataResult) MetricsOption {
 	return func(f *MetricsApi) { f.data = data }
+}
+
+// WithAlarmsForMetric sets the alarms DescribeAlarmsForMetric picks from, by
+// the namespace, name and dimensions of their metric
+func WithAlarmsForMetric(alarms []cwTypes.MetricAlarm) MetricsOption {
+	return func(f *MetricsApi) { f.alarms = alarms }
+}
+
+// WithAlarmsForMetricErr makes DescribeAlarmsForMetric fail
+func WithAlarmsForMetricErr(err error) MetricsOption {
+	return func(f *MetricsApi) { f.alarmsErr = err }
 }
 
 // WithMetricDataErr makes GetMetricData fail
@@ -99,6 +114,14 @@ func (f *MetricsApi) ListRequests() []string {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	return slices.Clone(f.listRequests)
+}
+
+// AlarmRequests gives the names of the metrics DescribeAlarmsForMetric was
+// asked for, oldest first
+func (f *MetricsApi) AlarmRequests() []string {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.alarmRequests)
 }
 
 // Charted gives the names of the metrics whose data was asked for, oldest
@@ -153,4 +176,38 @@ func (f *MetricsApi) ListMetrics(
 		}
 	}
 	return result, f.err
+}
+
+func (f *MetricsApi) DescribeAlarmsForMetric(
+	ctx context.Context, metric cwTypes.Metric,
+) ([]cwTypes.MetricAlarm, error) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.alarmRequests = append(f.alarmRequests, aws.ToString(metric.MetricName))
+	if f.alarmsErr != nil {
+		return nil, f.alarmsErr
+	}
+
+	var result []cwTypes.MetricAlarm
+	for _, alarm := range f.alarms {
+		if sameMetric(alarm, metric) {
+			result = append(result, alarm)
+		}
+	}
+	return result, nil
+}
+
+func sameMetric(alarm cwTypes.MetricAlarm, metric cwTypes.Metric) bool {
+	if aws.ToString(alarm.Namespace) != aws.ToString(metric.Namespace) ||
+		aws.ToString(alarm.MetricName) != aws.ToString(metric.MetricName) ||
+		len(alarm.Dimensions) != len(metric.Dimensions) {
+		return false
+	}
+	for i, dim := range alarm.Dimensions {
+		if aws.ToString(dim.Name) != aws.ToString(metric.Dimensions[i].Name) ||
+			aws.ToString(dim.Value) != aws.ToString(metric.Dimensions[i].Value) {
+			return false
+		}
+	}
+	return true
 }
