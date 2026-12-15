@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"aws-tui/internal/awsapi"
 	"aws-tui/internal/errors"
 	"aws-tui/internal/ui/core"
 	"fmt"
@@ -117,6 +118,8 @@ type queryIndex struct {
 	name   string
 	pkName string
 	skName string
+	// global is set for a GSI, which can't be read with strong consistency
+	global bool
 }
 
 func newQueryIndex(name string, keySchema []types.KeySchemaElement) queryIndex {
@@ -185,6 +188,60 @@ var sortKeyChoices = []choice{
 	{"gt", ">"},
 	{"gte", "≥"},
 	{"begins", "begins with"},
+}
+
+// readChoices are how consistent a scan or query reads
+var readChoices = []choice{
+	{"eventual", "eventually consistent"},
+	{"strong", "strongly consistent"},
+}
+
+// readFieldWidth fits the longest of the readChoices
+const readFieldWidth = 21
+
+// newReadDropDown chooses how consistent a read is, eventually by default as
+// it takes half the capacity
+func newReadDropDown(theme *core.AppTheme) *choiceDropDown {
+	var dropDown = newChoiceDropDown(theme, "Read ", readFieldWidth)
+	dropDown.SetChoices(readChoices, "eventual")
+	return dropDown
+}
+
+// readOptions are the options to read the index with. A strongly consistent
+// read of a GSI is an error, as DynamoDB doesn't have them.
+func readOptions(index queryIndex, read *choiceDropDown) (awsapi.DynamoDBReadOptions, error) {
+	var options = awsapi.DynamoDBReadOptions{
+		IndexName:      index.name,
+		ConsistentRead: read.Selected() == "strong",
+	}
+	if options.ConsistentRead && index.global {
+		return awsapi.DynamoDBReadOptions{}, errors.NewDDBViewError(
+			errors.InvalidOption,
+			fmt.Sprintf("The global secondary index %s can't be read with strong consistency", index.name),
+		)
+	}
+	return options, nil
+}
+
+// searchName is the name of the search in its summary, such as
+// `Query byEmail (strongly consistent)`
+func searchName(operation string, index queryIndex, read *choiceDropDown) string {
+	var name = operation
+	if len(index.name) > 0 {
+		name += " " + index.name
+	}
+	if read.Selected() == "strong" {
+		name += " (" + read.SelectedLabel() + ")"
+	}
+	return name
+}
+
+// indexRow puts the index and how it is read side by side
+func indexRow(indexDropDown *core.DropDown, read *choiceDropDown) *tview.Flex {
+	return tview.NewFlex().SetDirection(tview.FlexColumn).
+		AddItem(indexDropDown, 0, 1, true).
+		AddItem(tview.NewBox(), 1, 0, false).
+		AddItem(read, tview.TaggedStringWidth(read.GetLabel())+readFieldWidth, 0, true)
 }
 
 // conditionChoicesFor are the conditions a filter can use on the type
@@ -268,6 +325,7 @@ type DynamoDBQueryInputView struct {
 	skInput       *core.InputField
 	skComparator  *choiceDropDown
 	skRow         *tview.Flex
+	readDropDown  *choiceDropDown
 	selectedIndex int
 	tableName     string
 	indexes       []queryIndex
@@ -281,6 +339,7 @@ func NewDynamoDBQueryInputView(appContext *core.AppContext) *DynamoDBQueryInputV
 	var skComparator = newChoiceDropDown(appContext.Theme, "SK ", sortKeyFieldWidth)
 	var filterInputView = NewFilterInputView(appContext)
 	var runButton = core.NewButton("Run", appContext.Theme)
+	var readDropDown = newReadDropDown(appContext.Theme)
 
 	indexDropDown.SetLabel("Index ")
 	pkInput.SetLabel("PK ").SetFieldWidth(0)
@@ -293,7 +352,7 @@ func NewDynamoDBQueryInputView(appContext *core.AppContext) *DynamoDBQueryInputV
 		AddItem(skInput, 0, 1, true)
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(indexDropDown, 1, 0, true).
+		AddItem(indexRow(indexDropDown, readDropDown), 1, 0, true).
 		AddItem(pkInput, 1, 0, true).
 		AddItem(skRow, 1, 0, true).
 		AddItem(filterInputView, 2, 0, true).
@@ -303,7 +362,7 @@ func NewDynamoDBQueryInputView(appContext *core.AppContext) *DynamoDBQueryInputV
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
-			{indexDropDown},
+			{indexDropDown, readDropDown},
 			{pkInput},
 			{skComparator, skInput},
 			{filterInputView},
@@ -324,6 +383,7 @@ func NewDynamoDBQueryInputView(appContext *core.AppContext) *DynamoDBQueryInputV
 		skInput:       skInput,
 		skComparator:  skComparator,
 		skRow:         skRow,
+		readDropDown:  readDropDown,
 		filterView:    filterInputView,
 		navigator:     navigator,
 	}
@@ -374,7 +434,9 @@ func tableIndexes(description *types.TableDescription) []queryIndex {
 	if description != nil {
 		indexes[0] = newQueryIndex("", description.KeySchema)
 		for _, gsi := range description.GlobalSecondaryIndexes {
-			indexes = append(indexes, newQueryIndex(aws.ToString(gsi.IndexName), gsi.KeySchema))
+			var index = newQueryIndex(aws.ToString(gsi.IndexName), gsi.KeySchema)
+			index.global = true
+			indexes = append(indexes, index)
 		}
 		for _, lsi := range description.LocalSecondaryIndexes {
 			indexes = append(indexes, newQueryIndex(aws.ToString(lsi.IndexName), lsi.KeySchema))
@@ -405,6 +467,11 @@ func fillIndexDropDown(
 // GetSelectedIndexName is the name of the index to query, empty for the table.
 func (inst *DynamoDBQueryInputView) GetSelectedIndexName() string {
 	return inst.selected().name
+}
+
+// ReadOptions are the index to query and how consistently
+func (inst *DynamoDBQueryInputView) ReadOptions() (awsapi.DynamoDBReadOptions, error) {
+	return readOptions(inst.selected(), inst.readDropDown)
 }
 
 // sortKeyCondition is the condition on the sort key, which is not set when
@@ -483,10 +550,7 @@ func (inst *DynamoDBQueryInputView) GenerateQueryExpression() (expression.Expres
 // `Query byEmail: email = "a@b.c", filter: age > 18`
 func (inst *DynamoDBQueryInputView) Summary() string {
 	var index = inst.selected()
-	var summary = "Query"
-	if len(index.name) > 0 {
-		summary += " " + index.name
-	}
+	var summary = searchName("Query", index, inst.readDropDown)
 
 	summary += fmt.Sprintf(": %s = %q", index.pkName, strings.TrimSpace(inst.pkInput.GetText()))
 	if _, ok := inst.sortKeyCondition(); ok {
@@ -813,6 +877,7 @@ type DynamoDBScanInputView struct {
 	projectedAttributesInput *core.InputField
 	tableName                string
 	indexDropDown            *core.DropDown
+	readDropDown             *choiceDropDown
 	indexes                  []queryIndex
 	selectedIndex            int
 	navigator                *core.ViewNavigation2D
@@ -828,13 +893,14 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 	var runButton = core.NewButton("Run", appContext.Theme)
 	var indexDropDown = core.NewDropDown(appContext.Theme)
 	indexDropDown.SetLabel("Index ")
+	var readDropDown = newReadDropDown(appContext.Theme)
 	var projAttrInput = core.NewInputField(appContext.Theme)
 	projAttrInput.
 		SetLabel("Attribute Projection ").
 		SetPlaceholder("id,timestamp,name")
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(indexDropDown, 1, 0, false).
+		AddItem(indexRow(indexDropDown, readDropDown), 1, 0, false).
 		AddItem(projAttrInput, 1, 0, false)
 
 	for _, view := range filterInputViews {
@@ -848,7 +914,7 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
-			{indexDropDown},
+			{indexDropDown, readDropDown},
 			{projAttrInput},
 			{filterInputViews[0]},
 			{filterInputViews[1]},
@@ -869,6 +935,7 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 		projectedAttributesInput: projAttrInput,
 		tableName:                "",
 		indexDropDown:            indexDropDown,
+		readDropDown:             readDropDown,
 		navigator:                navigator,
 	}
 
@@ -889,10 +956,20 @@ func (inst *DynamoDBScanInputView) SetKeySchema(description *types.TableDescript
 
 // GetSelectedIndexName is the name of the index to scan, empty for the table.
 func (inst *DynamoDBScanInputView) GetSelectedIndexName() string {
+	return inst.selected().name
+}
+
+// selected returns the index the scan reads.
+func (inst *DynamoDBScanInputView) selected() queryIndex {
 	if inst.selectedIndex < 0 || inst.selectedIndex >= len(inst.indexes) {
-		return ""
+		return queryIndex{}
 	}
-	return inst.indexes[inst.selectedIndex].name
+	return inst.indexes[inst.selectedIndex]
+}
+
+// ReadOptions are the index to scan and how consistently
+func (inst *DynamoDBScanInputView) ReadOptions() (awsapi.DynamoDBReadOptions, error) {
+	return readOptions(inst.selected(), inst.readDropDown)
 }
 
 // GenerateScanExpression joins the filters that are filled in with AND. A
@@ -963,10 +1040,7 @@ func (inst *DynamoDBScanInputView) projectedAttributes() []string {
 // Summary describes the scan as it is entered, such as
 // `Scan byTeam: age > 18 and name exists, attributes: id,name`
 func (inst *DynamoDBScanInputView) Summary() string {
-	var summary = "Scan"
-	if name := inst.GetSelectedIndexName(); len(name) > 0 {
-		summary += " " + name
-	}
+	var summary = searchName("Scan", inst.selected(), inst.readDropDown)
 
 	var parts []string
 	var filters []string

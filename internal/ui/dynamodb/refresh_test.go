@@ -238,7 +238,7 @@ func TestItemsPageView__OpeningTableScansTableNotLastIndex(t *testing.T) {
 
 	uitest.OnUI(t, serviceCtx.App, func() {
 		table.SetSelectedTable("users")
-		table.searchIndexName = "byEmail"
+		table.searchOptions = awsapi.DynamoDBReadOptions{IndexName: "byEmail"}
 		table.ExecuteSearch(DDBTableQuery, expression.Expression{}, true)
 	})
 	uitest.Eventually(t, serviceCtx.App, func() bool { return len(api.QueriedIndexes()) == 1 })

@@ -37,18 +37,21 @@ type Update struct {
 type Api struct {
 	awsapi.DynamoDBApi
 
-	mtx          sync.Mutex
-	tables       []string
-	description  *types.TableDescription
-	items        []map[string]any
-	tags         []types.Tag
-	err          error
-	queryFunc    func(ctx context.Context, call int) ([]map[string]any, error)
-	putErr       error
-	updateErr    error
-	deleteErr    error
-	queryIndexes []string
-	scanIndexes  []string
+	mtx         sync.Mutex
+	tables      []string
+	description *types.TableDescription
+	items       []map[string]any
+	tags        []types.Tag
+	err         error
+	queryFunc   func(ctx context.Context, call int) ([]map[string]any, error)
+	putErr      error
+	updateErr   error
+	deleteErr   error
+	queries     []awsapi.DynamoDBReadOptions
+	scans       []awsapi.DynamoDBReadOptions
+	// scannedCount and capacity are those of every page, when set
+	scannedCount *int32
+	capacity     *float64
 	puts         []Put
 	updates      []Update
 	deleted      []ItemRef
@@ -66,6 +69,13 @@ func WithErr(err error) Option                { return func(f *Api) { f.err = er
 func WithPutErr(err error) Option             { return func(f *Api) { f.putErr = err } }
 func WithUpdateErr(err error) Option          { return func(f *Api) { f.updateErr = err } }
 func WithDeleteErr(err error) Option          { return func(f *Api) { f.deleteErr = err } }
+
+// WithPageStats gives every page of a scan or query the count of items read
+// and the capacity taken. Without it, a page read as many items as it has and
+// the capacity is unknown.
+func WithPageStats(scannedCount int32, capacity float64) Option {
+	return func(f *Api) { f.scannedCount, f.capacity = &scannedCount, &capacity }
+}
 
 // WithQueryFunc gives the result of each query by its call number, starting at 0.
 func WithQueryFunc(fn func(ctx context.Context, call int) ([]map[string]any, error)) Option {
@@ -102,14 +112,50 @@ func (f *Api) SetDescription(description *types.TableDescription) {
 func (f *Api) QueriedIndexes() []string {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
-	return slices.Clone(f.queryIndexes)
+	return indexNames(f.queries)
+}
+
+// Queries returns the read options of every query made so far.
+func (f *Api) Queries() []awsapi.DynamoDBReadOptions {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.queries)
+}
+
+// Scans returns the read options of every scan made so far.
+func (f *Api) Scans() []awsapi.DynamoDBReadOptions {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.scans)
+}
+
+func indexNames(reads []awsapi.DynamoDBReadOptions) []string {
+	var names = make([]string, 0, len(reads))
+	for _, read := range reads {
+		names = append(names, read.IndexName)
+	}
+	return names
+}
+
+// page is the page of the items, with the stats set for every page. The lock
+// must be held.
+func (f *Api) page(items []map[string]any) awsapi.DynamoDBPage {
+	var page = awsapi.DynamoDBPage{Items: items, ScannedCount: int32(len(items))}
+	if f.scannedCount != nil {
+		page.ScannedCount = *f.scannedCount
+	}
+	if f.capacity != nil {
+		var capacity = *f.capacity
+		page.ConsumedCapacity = &capacity
+	}
+	return page
 }
 
 // ScannedIndexes returns the index name of every scan made so far.
 func (f *Api) ScannedIndexes() []string {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
-	return slices.Clone(f.scanIndexes)
+	return indexNames(f.scans)
 }
 
 func (f *Api) Puts() []Put {
@@ -149,27 +195,32 @@ func (f *Api) ListTags(ctx context.Context, force bool, resourceArn string) ([]t
 }
 
 func (f *Api) ScanTable(
-	ctx context.Context, tableName string, scanExpression expression.Expression, indexName string, force bool,
-) ([]map[string]any, error) {
+	ctx context.Context, tableName string, scanExpression expression.Expression,
+	options awsapi.DynamoDBReadOptions, force bool,
+) (awsapi.DynamoDBPage, error) {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
-	f.scanIndexes = append(f.scanIndexes, indexName)
-	return f.items, f.err
+	f.scans = append(f.scans, options)
+	return f.page(f.items), f.err
 }
 
 func (f *Api) QueryTable(
-	ctx context.Context, tableName string, queryExpression expression.Expression, indexName string, force bool,
-) ([]map[string]any, error) {
+	ctx context.Context, tableName string, queryExpression expression.Expression,
+	options awsapi.DynamoDBReadOptions, force bool,
+) (awsapi.DynamoDBPage, error) {
 	f.mtx.Lock()
-	f.queryIndexes = append(f.queryIndexes, indexName)
-	var call = len(f.queryIndexes) - 1
+	f.queries = append(f.queries, options)
+	var call = len(f.queries) - 1
 	var queryFunc = f.queryFunc
-	var items, err = f.items, f.err
+	var page, err = f.page(f.items), f.err
 	f.mtx.Unlock()
 	if queryFunc != nil {
-		return queryFunc(ctx, call)
+		var items, err = queryFunc(ctx, call)
+		f.mtx.Lock()
+		defer f.mtx.Unlock()
+		return f.page(items), err
 	}
-	return items, err
+	return page, err
 }
 
 func (f *Api) PutItem(ctx context.Context, tableName string, item map[string]any) error {

@@ -27,6 +27,48 @@ const (
 // clearSearchKey scans the whole table again, in place of the last search
 const clearSearchKey = 'c'
 
+// The keys that copy the selected item
+const (
+	// copyItemKey copies the item as JSON
+	copyItemKey = 'Y'
+	// copyTypedItemKey copies the item as DynamoDB JSON, which names the type
+	// of each value, as the AWS CLI takes it
+	copyTypedItemKey = 'T'
+	// copyKeyKey copies the key of the item as DynamoDB JSON, on one line, as
+	// the --key of the AWS CLI takes it
+	copyKeyKey = 'K'
+)
+
+// readStats add up what the pages of a search read
+type readStats struct {
+	pages    int
+	scanned  int64
+	capacity float64
+	// capacityKnown is set once a page says the capacity it took
+	capacityKnown bool
+}
+
+func (inst *readStats) add(page awsapi.DynamoDBPage) {
+	inst.pages++
+	inst.scanned += int64(page.ScannedCount)
+	if page.ConsumedCapacity != nil {
+		inst.capacity += *page.ConsumedCapacity
+		inst.capacityKnown = true
+	}
+}
+
+// String is such as `340 scanned · 12.5 RCU`, empty before a page is read
+func (inst readStats) String() string {
+	if inst.pages == 0 {
+		return ""
+	}
+	var text = fmt.Sprintf("%d scanned", inst.scanned)
+	if inst.capacityKnown {
+		text += " · " + formatNumber(inst.capacity) + " RCU"
+	}
+	return text
+}
+
 type DynamoDBGenericTable struct {
 	*core.SelectableTable[map[string]any]
 	rootView             core.View
@@ -39,15 +81,18 @@ type DynamoDBGenericTable struct {
 	scanInputView        *DynamoDBScanInputView
 	queryInputView       *DynamoDBQueryInputView
 	// showSearchForm opens the form of the operation, to change the search
-	showSearchForm  func(op DDBTableOp)
-	selectedTable   string
-	pkQueryString   string
-	skQueryString   string
-	searchIndexName string
+	showSearchForm func(op DDBTableOp)
+	selectedTable  string
+	pkQueryString  string
+	skQueryString  string
+	// searchOptions are the index and consistency of the search
+	searchOptions awsapi.DynamoDBReadOptions
 	// searchSummary describes the search that is run next, and shownSummary
 	// the one whose items are shown
-	searchSummary      string
-	shownSummary       string
+	searchSummary string
+	shownSummary  string
+	// shownStats are what the pages of the items shown read
+	shownStats         readStats
 	serviceCtx         *core.ServiceContext[awsapi.DynamoDBApi]
 	attributeIdxMap    map[string]int
 	pkName             string
@@ -89,7 +134,6 @@ func NewDynamoDBGenericTable(
 		selectedTable:        "",
 		pkQueryString:        "",
 		skQueryString:        "",
-		searchIndexName:      "",
 		lastTableOp:          DDBTableScan,
 		lastSelectedRowIdx:   0,
 		serviceCtx:           serviceContext,
@@ -103,6 +147,15 @@ func NewDynamoDBGenericTable(
 		switch event.Rune() {
 		case core.APP_KEY_BINDINGS.Reset:
 			table.ExecuteSearch(table.lastTableOp, table.lastSearchExpr, true)
+			return nil
+		case copyItemKey:
+			table.copySelectedItem(itemAsJson)
+			return nil
+		case copyTypedItemKey:
+			table.copySelectedItem(itemAsDynamoDBJson)
+			return nil
+		case copyKeyKey:
+			table.copySelectedItem(table.keyAsDynamoDBJson)
 			return nil
 		}
 		return event
@@ -131,7 +184,10 @@ func NewDynamoDBGenericTable(
 		AddItem("F", "Jump to previous search result", nil).
 		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableQuery), "Open the query tab", nil).
 		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableScan), "Open the scan tab", nil).
-		AddItem(core.FormatRune(clearSearchKey), "Clear the search and scan the whole table", nil)
+		AddItem(core.FormatRune(clearSearchKey), "Clear the search and scan the whole table", nil).
+		AddItem(core.FormatRune(copyItemKey), "Copy the selected item as JSON", nil).
+		AddItem(core.FormatRune(copyTypedItemKey), "Copy the selected item as DynamoDB JSON", nil).
+		AddItem(core.FormatRune(copyKeyKey), "Copy the key of the selected item as DynamoDB JSON", nil)
 
 	return table
 }
@@ -173,7 +229,12 @@ func (inst *DynamoDBGenericTable) RunQuery() {
 		inst.ErrorMessageCallback("%s", err.Error())
 		return
 	}
-	inst.searchIndexName = inst.queryInputView.GetSelectedIndexName()
+	var options, optionsErr = inst.queryInputView.ReadOptions()
+	if optionsErr != nil {
+		inst.ErrorMessageCallback("%s", optionsErr.Error())
+		return
+	}
+	inst.searchOptions = options
 	inst.searchSummary = inst.queryInputView.Summary()
 	inst.ExecuteSearch(DDBTableQuery, expr, true)
 	inst.serviceCtx.App.SetFocus(inst)
@@ -187,7 +248,12 @@ func (inst *DynamoDBGenericTable) RunScan() {
 		inst.ErrorMessageCallback("%s", err.Error())
 		return
 	}
-	inst.searchIndexName = inst.scanInputView.GetSelectedIndexName()
+	var options, optionsErr = inst.scanInputView.ReadOptions()
+	if optionsErr != nil {
+		inst.ErrorMessageCallback("%s", optionsErr.Error())
+		return
+	}
+	inst.searchOptions = options
 	inst.searchSummary = inst.scanInputView.Summary()
 	inst.ExecuteSearch(DDBTableScan, expr, true)
 	inst.serviceCtx.App.SetFocus(inst)
@@ -196,7 +262,7 @@ func (inst *DynamoDBGenericTable) RunScan() {
 // ClearSearch scans the whole table, in place of the last query or scan. The
 // forms keep what was entered, to change it and run it again.
 func (inst *DynamoDBGenericTable) ClearSearch() {
-	inst.searchIndexName = ""
+	inst.searchOptions = awsapi.DynamoDBReadOptions{}
 	inst.searchSummary = ""
 	inst.ExecuteSearch(DDBTableScan, expression.Expression{}, true)
 }
@@ -275,6 +341,9 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 		// Typed values can hold [ ], which the title would take as colours
 		titleExtra += " · " + tview.Escape(utils.ClampStringLen(&inst.shownSummary, 120))
 	}
+	if stats := inst.shownStats.String(); len(stats) > 0 {
+		titleExtra += " · " + stats
+	}
 	inst.SetTitleExtra(titleExtra)
 	inst.RefreshTitle(len(inst.data))
 
@@ -300,10 +369,11 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 
 	var searchId = inst.searchId
 	var tableName = inst.selectedTable
-	var indexName = inst.searchIndexName
+	var options = inst.searchOptions
 	var summary = inst.searchSummary
 	var description = inst.tableDescription
-	var data []map[string]any
+	var page awsapi.DynamoDBPage
+	var pageRead = false
 
 	var dataLoader = core.NewUiDataLoader(inst.serviceCtx.AppContext, 10)
 
@@ -341,10 +411,11 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 
 		switch operation {
 		case DDBTableScan:
-			data, err = inst.serviceCtx.Api.ScanTable(ctx, tableName, expr, indexName, reset)
+			page, err = inst.serviceCtx.Api.ScanTable(ctx, tableName, expr, options, reset)
 		case DDBTableQuery:
-			data, err = inst.serviceCtx.Api.QueryTable(ctx, tableName, expr, indexName, reset)
+			page, err = inst.serviceCtx.Api.QueryTable(ctx, tableName, expr, options, reset)
 		}
+		pageRead = err == nil
 		reportErr(err)
 	})
 
@@ -356,10 +427,13 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 
 		inst.tableDescription = description
 		inst.shownSummary = summary
-		if !reset {
-			inst.data = append(inst.data, data...)
-		} else {
-			inst.data = data
+		if reset {
+			inst.data = nil
+			inst.shownStats = readStats{}
+		}
+		inst.data = append(inst.data, page.Items...)
+		if pageRead {
+			inst.shownStats.add(page)
 		}
 		inst.populateDynamoDBTable(!reset)
 	})
@@ -471,4 +545,59 @@ func (inst *DynamoDBGenericTable) deleteItem(item itemRef) {
 			}
 		})
 	}()
+}
+
+// copySelectedItem copies the selected item as the text written by toText
+func (inst *DynamoDBGenericTable) copySelectedItem(toText func(item map[string]any) (string, error)) {
+	var item, ok = inst.GetSelectedItem()
+	if !ok {
+		inst.ErrorMessageCallback("No item selected")
+		return
+	}
+
+	var text, err = toText(item)
+	if err != nil {
+		inst.ErrorMessageCallback("%s", err.Error())
+		return
+	}
+	inst.serviceCtx.CopyText(text)
+}
+
+func itemAsJson(item map[string]any) (string, error) {
+	var text, err = json.MarshalIndent(item, "", "  ")
+	return string(text), err
+}
+
+func itemAsDynamoDBJson(item map[string]any) (string, error) {
+	var converted, err = itemDynamoDBJson(item)
+	if err != nil {
+		return "", err
+	}
+	var text, _ = json.MarshalIndent(converted, "", "  ")
+	return string(text), nil
+}
+
+// keyAsDynamoDBJson is the key of the item on one line, such as
+// {"id":{"S":"u1"}}
+func (inst *DynamoDBGenericTable) keyAsDynamoDBJson(item map[string]any) (string, error) {
+	var names = inst.keyNames()
+	if len(names) == 0 {
+		return "", fmt.Errorf("The key of the table is unknown")
+	}
+
+	var key = map[string]any{}
+	for _, name := range names {
+		var value, found = item[name]
+		if !found {
+			return "", fmt.Errorf("The key attribute %q isn't in the selected item", name)
+		}
+		key[name] = value
+	}
+
+	var converted, err = itemDynamoDBJson(key)
+	if err != nil {
+		return "", err
+	}
+	var text, _ = json.Marshal(converted)
+	return string(text), nil
 }

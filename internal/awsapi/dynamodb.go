@@ -17,20 +17,24 @@ import (
 type DynamoDBApi interface {
 	ListTables(ctx context.Context, force bool) ([]string, error)
 	DescribeTable(ctx context.Context, tableName string) (*types.TableDescription, error)
+	// ScanTable reads the next page of the scan, or the first when force is
+	// set or the scan is new.
 	ScanTable(
 		ctx context.Context,
 		tableName string,
 		scanExpression expression.Expression,
-		indexName string,
+		options DynamoDBReadOptions,
 		force bool,
-	) ([]map[string]any, error)
+	) (DynamoDBPage, error)
+	// QueryTable reads the next page of the query, or the first when force is
+	// set or the query is new.
 	QueryTable(
 		ctx context.Context,
 		tableName string,
 		queryExpression expression.Expression,
-		indexName string,
+		options DynamoDBReadOptions,
 		force bool,
-	) ([]map[string]any, error)
+	) (DynamoDBPage, error)
 	ListTags(ctx context.Context, force bool, resourceArn string) ([]types.Tag, error)
 	// PutItem writes the item to the table, replacing any item that has the
 	// same key.
@@ -45,6 +49,40 @@ type DynamoDBApi interface {
 	// DeleteItem deletes the item with the key. It fails if there is no such
 	// item, so a key that doesn't match can't look like a delete that worked.
 	DeleteItem(ctx context.Context, tableName string, key map[string]any) error
+}
+
+// DynamoDBReadOptions say where and how a scan or query reads
+type DynamoDBReadOptions struct {
+	// IndexName is the index to read, empty for the table
+	IndexName string
+	// ConsistentRead reads the latest writes, for twice the capacity. Global
+	// secondary indexes can't be read so.
+	ConsistentRead bool
+}
+
+// DynamoDBPage is a page of the items of a scan or query
+type DynamoDBPage struct {
+	Items []map[string]any
+	// ScannedCount is how many items were read for the page, before they were
+	// filtered
+	ScannedCount int32
+	// ConsumedCapacity is the read capacity units the page took, nil when the
+	// service doesn't say
+	ConsumedCapacity *float64
+}
+
+func consumedCapacityUnits(capacity *types.ConsumedCapacity) *float64 {
+	if capacity == nil {
+		return nil
+	}
+	return capacity.CapacityUnits
+}
+
+func optionalIndex(indexName string) *string {
+	if len(indexName) == 0 {
+		return nil
+	}
+	return aws.String(indexName)
 }
 
 type dynamoDBApi struct {
@@ -112,19 +150,15 @@ func (inst *dynamoDBApi) ScanTable(
 	ctx context.Context,
 	tableName string,
 	scanExpression expression.Expression,
-	indexName string,
+	options DynamoDBReadOptions,
 	force bool,
-) ([]map[string]any, error) {
-	var items []map[string]any
+) (DynamoDBPage, error) {
+	var page DynamoDBPage
 
 	if err := requireArg("table name", tableName); err != nil {
-		return items, err
+		return page, err
 	}
 
-	var index *string = nil
-	if len(indexName) > 0 {
-		index = aws.String(indexName)
-	}
 	var client = inst.clients.dynamodb
 
 	if force || inst.scanPaginator == nil {
@@ -135,43 +169,41 @@ func (inst *dynamoDBApi) ScanTable(
 			ExpressionAttributeNames:  scanExpression.Names(),
 			ExpressionAttributeValues: scanExpression.Values(),
 			ProjectionExpression:      scanExpression.Projection(),
-			IndexName:                 index,
+			IndexName:                 optionalIndex(options.IndexName),
+			ConsistentRead:            aws.Bool(options.ConsistentRead),
+			ReturnConsumedCapacity:    types.ReturnConsumedCapacityTotal,
 		})
 	}
 
 	if !inst.scanPaginator.HasMorePages() {
-		return items, fmt.Errorf("No more pages found")
+		return page, fmt.Errorf("No more pages found")
 	}
 
 	var output, err = inst.scanPaginator.NextPage(ctx)
 	if err != nil {
 		inst.logger.Printf("Scan failed: %s\n", err.Error())
 	} else {
-		var temp []map[string]any
-		attributevalue.UnmarshalListOfMaps(output.Items, &temp)
-		items = append(items, temp...)
+		attributevalue.UnmarshalListOfMaps(output.Items, &page.Items)
+		page.ScannedCount = output.ScannedCount
+		page.ConsumedCapacity = consumedCapacityUnits(output.ConsumedCapacity)
 	}
-	return items, err
+	return page, err
 }
 
 func (inst *dynamoDBApi) QueryTable(
 	ctx context.Context,
 	tableName string,
 	queryExpression expression.Expression,
-	indexName string,
+	options DynamoDBReadOptions,
 	force bool,
-) ([]map[string]any, error) {
-	var items []map[string]any
+) (DynamoDBPage, error) {
+	var page DynamoDBPage
 
 	if err := requireArg("table name", tableName); err != nil {
-		return items, err
+		return page, err
 	}
 
 	if inst.queryPaginator == nil || force {
-		var index *string = nil
-		if len(indexName) > 0 {
-			index = aws.String(indexName)
-		}
 		var client = inst.clients.dynamodb
 		inst.queryPaginator = dynamodb.NewQueryPaginator(client, &dynamodb.QueryInput{
 			TableName:                 aws.String(tableName),
@@ -181,28 +213,30 @@ func (inst *dynamoDBApi) QueryTable(
 			ExpressionAttributeValues: queryExpression.Values(),
 			KeyConditionExpression:    queryExpression.KeyCondition(),
 			ProjectionExpression:      queryExpression.Projection(),
-			IndexName:                 index,
+			IndexName:                 optionalIndex(options.IndexName),
+			ConsistentRead:            aws.Bool(options.ConsistentRead),
+			ReturnConsumedCapacity:    types.ReturnConsumedCapacityTotal,
 		})
 	}
 
 	if !inst.queryPaginator.HasMorePages() {
-		return items, fmt.Errorf("No more pages found")
+		return page, fmt.Errorf("No more pages found")
 	}
 
 	var output, err = inst.queryPaginator.NextPage(ctx)
 	if err != nil {
 		inst.logger.Printf("Query failed: %s\n", err.Error())
-		return items, err
+		return page, err
 	}
 
-	var temp []map[string]any
-	err = attributevalue.UnmarshalListOfMaps(output.Items, &temp)
+	err = attributevalue.UnmarshalListOfMaps(output.Items, &page.Items)
 	if err != nil {
-		return items, inst.logErr(err)
+		return DynamoDBPage{}, inst.logErr(err)
 	}
 
-	items = append(items, temp...)
-	return items, nil
+	page.ScannedCount = output.ScannedCount
+	page.ConsumedCapacity = consumedCapacityUnits(output.ConsumedCapacity)
+	return page, nil
 }
 
 func (inst *dynamoDBApi) ListTags(ctx context.Context, force bool, resourceArn string) ([]types.Tag, error) {

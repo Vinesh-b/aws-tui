@@ -25,9 +25,18 @@ type searchTabsFixture struct {
 // them
 func newSearchTabsFixture(t *testing.T, items ...map[string]any) *searchTabsFixture {
 	t.Helper()
-	var api = dynamodbfake.New(
+	return newSearchTabsFixtureWith(t, nil, items...)
+}
+
+// newSearchTabsFixtureWith is newSearchTabsFixture with more options for the
+// api
+func newSearchTabsFixtureWith(
+	t *testing.T, options []dynamodbfake.Option, items ...map[string]any,
+) *searchTabsFixture {
+	t.Helper()
+	var api = dynamodbfake.New(append([]dynamodbfake.Option{
 		dynamodbfake.WithDescription(newDescriptionWithGsi()), dynamodbfake.WithItems(items),
-	)
+	}, options...)...)
 	var serviceCtx = uitest.NewServiceContextWith[awsapi.DynamoDBApi](api)
 	var page = NewDynamoDBItemsPageView(NewDynamoDBGenericTable(serviceCtx), serviceCtx)
 	var app = serviceCtx.App

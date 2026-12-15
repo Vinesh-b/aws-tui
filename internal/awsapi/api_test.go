@@ -1947,23 +1947,78 @@ func TestNewAwsApiClients__KeepsTheConfigAndProfile(t *testing.T) {
 
 func TestDynamoDBScanTableAsksForAPageOf100FromTheIndex(t *testing.T) {
 	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
-		return jsonResponse(`{"Items":[{"id":{"S":"a1"}}]}`)
+		return jsonResponse(`{"Items":[{"id":{"S":"a1"}}],"Count":1,"ScannedCount":7,"ConsumedCapacity":{"TableName":"orders","CapacityUnits":1.5}}`)
 	})
 
-	var items, err = NewDynamoDBApi(fake.clients, testLogger()).ScanTable(
-		context.Background(), "orders", expression.Expression{}, "byStatus", true,
+	var page, err = NewDynamoDBApi(fake.clients, testLogger()).ScanTable(
+		context.Background(), "orders", expression.Expression{},
+		DynamoDBReadOptions{IndexName: "byStatus", ConsistentRead: true}, true,
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(items) != 1 || items[0]["id"] != "a1" {
-		t.Errorf("items = %v, want the item a1", items)
+	if len(page.Items) != 1 || page.Items[0]["id"] != "a1" {
+		t.Errorf("items = %v, want the item a1", page.Items)
+	}
+	if page.ScannedCount != 7 || page.ConsumedCapacity == nil || *page.ConsumedCapacity != 1.5 {
+		t.Errorf("scanned, capacity = %d, %v, want 7 and 1.5", page.ScannedCount, page.ConsumedCapacity)
 	}
 
 	var body = fake.requestBody(0)
-	for _, want := range []string{`"Limit":100`, `"IndexName":"byStatus"`, `"TableName":"orders"`} {
+	for _, want := range []string{
+		`"Limit":100`, `"IndexName":"byStatus"`, `"TableName":"orders"`,
+		`"ConsistentRead":true`, `"ReturnConsumedCapacity":"TOTAL"`,
+	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("request = %s, want it to have %s", body, want)
 		}
+	}
+}
+
+func TestDynamoDBQueryTableReadsConsistentlyAndSaysWhatItRead(t *testing.T) {
+	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
+		return jsonResponse(`{"Items":[{"id":{"S":"a1"}},{"id":{"S":"a2"}}],"Count":2,"ScannedCount":3,"ConsumedCapacity":{"TableName":"orders","CapacityUnits":0.5}}`)
+	})
+	var keyCond = expression.Key("id").Equal(expression.Value("a1"))
+	var expr, _ = expression.NewBuilder().WithKeyCondition(keyCond).Build()
+
+	var page, err = NewDynamoDBApi(fake.clients, testLogger()).QueryTable(
+		context.Background(), "orders", expr, DynamoDBReadOptions{ConsistentRead: true}, true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(page.Items) != 2 || page.ScannedCount != 3 || page.ConsumedCapacity == nil || *page.ConsumedCapacity != 0.5 {
+		t.Errorf("page = %d items, %d scanned, capacity %v, want 2, 3 and 0.5",
+			len(page.Items), page.ScannedCount, page.ConsumedCapacity)
+	}
+
+	var body = fake.requestBody(0)
+	for _, want := range []string{`"ConsistentRead":true`, `"ReturnConsumedCapacity":"TOTAL"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("request = %s, want it to have %s", body, want)
+		}
+	}
+	if strings.Contains(body, "IndexName") {
+		t.Errorf("request = %s, want no index for the table", body)
+	}
+}
+
+func TestDynamoDBScanTableWithoutCapacityLeavesItUnknown(t *testing.T) {
+	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
+		return jsonResponse(`{"Items":[],"Count":0,"ScannedCount":4}`)
+	})
+
+	var page, err = NewDynamoDBApi(fake.clients, testLogger()).ScanTable(
+		context.Background(), "orders", expression.Expression{}, DynamoDBReadOptions{}, true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if page.ScannedCount != 4 || page.ConsumedCapacity != nil {
+		t.Errorf("scanned, capacity = %d, %v, want 4 and none", page.ScannedCount, page.ConsumedCapacity)
+	}
+	if body := fake.requestBody(0); !strings.Contains(body, `"ConsistentRead":false`) {
+		t.Errorf("request = %s, want an eventually consistent read", body)
 	}
 }
