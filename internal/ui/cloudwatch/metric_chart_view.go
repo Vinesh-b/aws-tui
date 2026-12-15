@@ -193,6 +193,9 @@ func (inst *MetricChartView) load() {
 
 	dataLoader.AsyncUpdateView(inst.Box, func() {
 		if inst.loadedFor != target {
+			// The loader of a load that was replaced puts back the title it
+			// started with, which can be of other options
+			inst.SetTitle(inst.title(core.ChartSummary(inst.GetPoints(), inst.FormatValue)))
 			return
 		}
 

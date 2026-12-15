@@ -316,3 +316,29 @@ func TestMetricChartView__SetStatisticChangesRequestedStatistic(t *testing.T) {
 		t.Errorf("stat = %q, want Maximum", got)
 	}
 }
+
+func TestMetricChartView__LoadThatWasReplacedLeavesTheTitleOfTheNewOne(t *testing.T) {
+	var api = cloudwatchfake.NewMetrics(cloudwatchfake.WithMetricData(newMetricData(1)))
+	var release = make(chan struct{})
+	api.SetDataHold(release)
+	var view = newChartView(t, api)
+	onChartUI(t, view, func() {
+		view.SetMetric(newMetric("AWS/Lambda", "Invocations"))
+		view.SetVisible(true)
+	})
+	// The loading symbol shows the held Average load has taken its title
+	awaitChartState(t, view, func() bool {
+		var title = view.GetTitle()
+		return !strings.HasPrefix(title, "Metric Chart") && strings.Contains(title, "[Average")
+	})
+
+	// The Sum load ends while the Average one is held, whose loading symbol
+	// then shows the old title again
+	pressChartKey(t, view, chartStatKey)
+	awaitChartState(t, view, func() bool { return len(view.GetPoints()) == 1 })
+	awaitChartState(t, view, func() bool { return strings.Contains(view.GetTitle(), "[Average") })
+	close(release)
+
+	var want = "Metric Chart: Invocations [Sum, 3h] last 1, min 1, max 1"
+	awaitChartState(t, view, func() bool { return view.GetTitle() == want })
+}

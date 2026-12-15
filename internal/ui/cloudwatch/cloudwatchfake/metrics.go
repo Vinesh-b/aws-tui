@@ -33,6 +33,7 @@ type MetricsApi struct {
 
 	requests     []DataRequest
 	listRequests []string
+	dataHold     <-chan struct{}
 }
 
 type MetricsOption func(*MetricsApi)
@@ -67,6 +68,14 @@ func (f *MetricsApi) SetMetrics(metrics []cwTypes.Metric) {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	f.metrics = slices.Clone(metrics)
+}
+
+// SetDataHold makes the next call of GetMetricData wait until release is
+// closed, or its context ends, before it returns. Later calls do not wait.
+func (f *MetricsApi) SetDataHold(release <-chan struct{}) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.dataHold = release
 }
 
 // SetDataErr makes every following call of GetMetricData fail. Safe while
@@ -106,10 +115,22 @@ func (f *MetricsApi) GetMetricData(
 	ctx context.Context, metric cwTypes.Metric, stat string, periodSeconds int32, start time.Time, end time.Time,
 ) (cwTypes.MetricDataResult, error) {
 	f.mtx.Lock()
-	defer f.mtx.Unlock()
 	f.requests = append(f.requests, DataRequest{
 		MetricName: aws.ToString(metric.MetricName), Stat: stat, Period: periodSeconds, Start: start, End: end,
 	})
+	var hold = f.dataHold
+	f.dataHold = nil
+	f.mtx.Unlock()
+
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+		}
+	}
+
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
 	var data = f.data
 	data.Timestamps = slices.Clone(data.Timestamps)
 	data.Values = slices.Clone(data.Values)
