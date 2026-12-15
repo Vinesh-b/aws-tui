@@ -18,14 +18,28 @@ type lambdaMetric struct {
 	name        string
 	statistic   string
 	description string
+	// label is shown in place of the name, for a metric listed more than once
+	label string
+}
+
+func (m lambdaMetric) displayName() string {
+	if len(m.label) > 0 {
+		return m.label
+	}
+	return m.name
 }
 
 var lambdaMetrics = []lambdaMetric{
-	{"Invocations", "Sum", "Times the function was invoked"},
-	{"Errors", "Sum", "Invocations that resulted in a function error"},
-	{"Throttles", "Sum", "Invocation requests that were throttled"},
-	{"Duration", "Average", "Time spent processing an event (ms)"},
-	{"ConcurrentExecutions", "Maximum", "Instances processing events at once"},
+	{"Invocations", "Sum", "Times the function was invoked", ""},
+	{"Errors", "Sum", "Invocations that resulted in a function error", ""},
+	{"Throttles", "Sum", "Invocation requests that were throttled", ""},
+	{"Duration", "Average", "Time spent processing an event (ms)", ""},
+	{"Duration", "p99", "Slowest 1% of invocations (ms)", "Duration (p99)"},
+	{"ConcurrentExecutions", "Maximum", "Instances processing events at once", ""},
+	{"IteratorAge", "Maximum", "Age of the last stream record processed (ms)", ""},
+	{"DeadLetterErrors", "Sum", "Failures sending events to the dead-letter queue", ""},
+	{"AsyncEventAge", "Maximum", "Time async events waited before invocation (ms)", ""},
+	{"AsyncEventsDropped", "Sum", "Async events dropped without running", ""},
 }
 
 type LambdaMetricsTable struct {
@@ -55,7 +69,7 @@ func NewLambdaMetricsTable(appCtx *core.AppContext) *LambdaMetricsTable {
 func (inst *LambdaMetricsTable) populateMetricsTable() {
 	var tableData []core.TableRow
 	for _, metric := range lambdaMetrics {
-		tableData = append(tableData, core.TableRow{metric.name, metric.description})
+		tableData = append(tableData, core.TableRow{metric.displayName(), metric.description})
 	}
 
 	inst.SetData(tableData, lambdaMetrics, 0)

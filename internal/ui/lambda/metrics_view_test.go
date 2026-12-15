@@ -21,8 +21,25 @@ func TestMetricsTable__ListsStandardMetrics(t *testing.T) {
 		{"Errors", "Invocations that resulted in a function error"},
 		{"Throttles", "Invocation requests that were throttled"},
 		{"Duration", "Time spent processing an event (ms)"},
+		{"Duration (p99)", "Slowest 1% of invocations (ms)"},
 		{"ConcurrentExecutions", "Instances processing events at once"},
+		{"IteratorAge", "Age of the last stream record processed (ms)"},
+		{"DeadLetterErrors", "Failures sending events to the dead-letter queue"},
+		{"AsyncEventAge", "Time async events waited before invocation (ms)"},
+		{"AsyncEventsDropped", "Async events dropped without running"},
 	})
+}
+
+func TestMetricsTable__LabelledRowChartsItsMetricWithItsStatistic(t *testing.T) {
+	var view = NewLambdaMetricsTable(uitest.NewAppContext())
+	view.SetSelectedLambda("orders-handler")
+	view.Select(5, 0)
+
+	var metric, stat = view.GetSelectedMetric()
+
+	if aws.ToString(metric.MetricName) != "Duration" || stat != "p99" {
+		t.Errorf("metric = %s %s, want Duration p99", aws.ToString(metric.MetricName), stat)
+	}
 }
 
 func TestMetricsTable__SelectedMetricIsScopedToLambda(t *testing.T) {
