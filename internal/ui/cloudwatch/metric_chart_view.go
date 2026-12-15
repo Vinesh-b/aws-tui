@@ -171,6 +171,11 @@ func (inst *MetricChartView) load() {
 
 	var metric = inst.metric
 	var end = inst.now()
+	var chartWindow = core.ChartWindow{
+		Start:  end.Add(-window.duration),
+		End:    end,
+		Period: time.Duration(window.periodSeconds) * time.Second,
+	}
 	var dataLoader = core.NewUiDataLoader(inst.serviceCtx.AppContext, 30)
 	var result types.MetricDataResult
 	var loadFailed = false
@@ -178,7 +183,7 @@ func (inst *MetricChartView) load() {
 	dataLoader.AsyncLoadData(func(ctx context.Context) {
 		var err error
 		result, err = inst.serviceCtx.Api.GetMetricData(
-			ctx, metric, stat, window.periodSeconds, end.Add(-window.duration), end,
+			ctx, metric, stat, window.periodSeconds, chartWindow.Start, chartWindow.End,
 		)
 		if err != nil {
 			loadFailed = true
@@ -199,10 +204,18 @@ func (inst *MetricChartView) load() {
 		case len(points) == 0:
 			inst.showMessage("No datapoints in the selected time range")
 		default:
-			inst.SetData(points)
+			inst.SetZeroBased(isCountStatistic(stat))
+			inst.SetData(points, chartWindow)
 			inst.SetTitle(inst.title(core.ChartSummary(points, inst.FormatValue)))
 		}
 	})
+}
+
+// isCountStatistic reports whether the statistic counts or adds up values, which
+// read best on an axis from zero. Others, such as an average latency, are
+// charted on an axis fitted to the data.
+func isCountStatistic(stat string) bool {
+	return stat == "Sum" || stat == "SampleCount"
 }
 
 func chartPoints(result types.MetricDataResult) []core.ChartPoint {

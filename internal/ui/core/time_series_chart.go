@@ -17,18 +17,34 @@ type ChartPoint struct {
 	Value float64
 }
 
+// ChartWindow is the time range a chart covers. Each point covers Period from
+// its own time, so a period with no point shows as a gap.
+type ChartWindow struct {
+	Start  time.Time
+	End    time.Time
+	Period time.Duration
+}
+
 // barGlyphs fill a cell from the bottom in eighths.
 var barGlyphs = [...]rune{'▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
 
-// TimeSeriesChart draws points as a bar chart with value and time axes. When
-// there are more points than columns, each column shows the largest value
-// of the points it covers so spikes stay visible.
+// gapGlyph marks a column with no points, so missing data looks different
+// from a value at the bottom of the axis.
+const gapGlyph = '·'
+
+// TimeSeriesChart draws points as a bar chart with value and time axes. The
+// columns are spread evenly over the window, so missing periods show as gaps.
+// When several points share a column, it shows the largest value so spikes
+// stay visible.
 type TimeSeriesChart struct {
 	*tview.Box
 	points      []ChartPoint
+	window      ChartWindow
+	zeroBased   bool
 	message     string
 	barStyle    tcell.Style
 	axisStyle   tcell.Style
+	gapStyle    tcell.Style
 	FormatValue func(value float64) string
 	FormatTime  func(t time.Time, span time.Duration) string
 }
@@ -37,11 +53,14 @@ func NewTimeSeriesChart(title string, appContext *AppContext) *TimeSeriesChart {
 	// The background is set as cells drawn with the default style, such as the
 	// space above a partly filled bar, show the terminal background instead
 	var background = tcell.StyleDefault.Background(appContext.Theme.BackgroundColour)
+	var axisStyle = background.Foreground(appContext.Theme.PrimaryTextColour)
 
 	var chart = &TimeSeriesChart{
 		Box:         tview.NewBox(),
+		zeroBased:   true,
 		barStyle:    background.Foreground(appContext.Theme.TertiaryTextColour),
-		axisStyle:   background.Foreground(appContext.Theme.PrimaryTextColour),
+		axisStyle:   axisStyle,
+		gapStyle:    axisStyle.Dim(true),
 		FormatValue: FormatCompactNumber,
 		FormatTime:  formatChartTime,
 	}
@@ -76,15 +95,33 @@ func formatChartTime(t time.Time, span time.Duration) string {
 	return t.Local().Format("15:04")
 }
 
-// SetData shows the points, which must be in ascending time order.
-func (inst *TimeSeriesChart) SetData(points []ChartPoint) {
+// SetData shows the points, which must be in ascending time order, over the
+// window. A window that does not end after it starts is taken from the points.
+func (inst *TimeSeriesChart) SetData(points []ChartPoint, window ChartWindow) {
+	if window.Period <= 0 {
+		window.Period = time.Nanosecond
+	}
+	if len(points) > 0 && !window.End.After(window.Start) {
+		window.Start = points[0].Time
+		window.End = points[len(points)-1].Time.Add(window.Period)
+	}
+
 	inst.points = points
+	inst.window = window
 	inst.message = ""
+}
+
+// SetZeroBased chooses whether the value axis always includes zero. Counts
+// read best from zero, while values such as latency that stay well above it
+// are easier to read on an axis fitted to the data.
+func (inst *TimeSeriesChart) SetZeroBased(zeroBased bool) {
+	inst.zeroBased = zeroBased
 }
 
 // SetMessage replaces the chart with a centred message.
 func (inst *TimeSeriesChart) SetMessage(message string) {
 	inst.points = nil
+	inst.window = ChartWindow{}
 	inst.message = message
 }
 
@@ -92,18 +129,42 @@ func (inst *TimeSeriesChart) GetPoints() []ChartPoint {
 	return inst.points
 }
 
+func (inst *TimeSeriesChart) GetWindow() ChartWindow {
+	return inst.window
+}
+
+func (inst *TimeSeriesChart) IsZeroBased() bool {
+	return inst.zeroBased
+}
+
 func (inst *TimeSeriesChart) GetMessage() string {
 	return inst.message
 }
 
 func (inst *TimeSeriesChart) valueRange() (low float64, high float64) {
-	low, high = 0, 0
+	low, high = inst.points[0].Value, inst.points[0].Value
 	for _, p := range inst.points {
 		low = math.Min(low, p.Value)
 		high = math.Max(high, p.Value)
 	}
-	if high == low {
-		high = low + 1
+
+	if inst.zeroBased {
+		low, high = math.Min(low, 0), math.Max(high, 0)
+		if high == low {
+			high = low + 1
+		}
+		return low, high
+	}
+
+	var pad = (high - low) * 0.05
+	if pad == 0 {
+		pad = math.Max(math.Abs(high)*0.05, 1)
+	}
+	var dataLow = low
+	low, high = low-pad, high+pad
+	// Padding should not take an axis of positive values below zero
+	if dataLow >= 0 && low < 0 {
+		low = 0
 	}
 	return low, high
 }
@@ -158,14 +219,31 @@ func (inst *TimeSeriesChart) drawAxes(
 		inst.print(screen, x+pad, y+labelRows[i], plotX, label)
 	}
 
-	var first, last = inst.points[0].Time, inst.points[len(inst.points)-1].Time
-	var span = last.Sub(first)
-	var firstLabel, lastLabel = inst.FormatTime(first, span), inst.FormatTime(last, span)
-	var timeRow = y + plotHeight + 1
-	inst.print(screen, plotX, timeRow, plotX+plotWidth, firstLabel)
-	var lastLen = utf8.RuneCountInString(lastLabel)
-	if plotWidth >= utf8.RuneCountInString(firstLabel)+lastLen+1 {
-		inst.print(screen, plotX+plotWidth-lastLen, timeRow, plotX+plotWidth, lastLabel)
+	inst.drawTimeLabels(screen, plotX, plotWidth, y+plotHeight+1)
+}
+
+// drawTimeLabels labels the start, middle and end of the window. The middle
+// label is dropped first when there is no room, then the end label.
+func (inst *TimeSeriesChart) drawTimeLabels(screen tcell.Screen, plotX, plotWidth, row int) {
+	var start, end = inst.window.Start, inst.window.End
+	var span = end.Sub(start)
+	var first = inst.FormatTime(start, span)
+	var middle = inst.FormatTime(start.Add(span/2), span)
+	var last = inst.FormatTime(end, span)
+	var firstLen = utf8.RuneCountInString(first)
+	var middleLen = utf8.RuneCountInString(middle)
+	var lastLen = utf8.RuneCountInString(last)
+	var plotEnd = plotX + plotWidth
+
+	inst.print(screen, plotX, row, plotEnd, first)
+	if plotWidth < firstLen+lastLen+1 {
+		return
+	}
+	inst.print(screen, plotEnd-lastLen, row, plotEnd, last)
+
+	var middleX = plotX + (plotWidth-middleLen)/2
+	if middleX > plotX+firstLen && middleX+middleLen < plotEnd-lastLen {
+		inst.print(screen, middleX, row, plotEnd, middle)
 	}
 }
 
@@ -182,14 +260,35 @@ func (inst *TimeSeriesChart) print(screen tcell.Screen, x, y, maxX int, text str
 func (inst *TimeSeriesChart) drawBars(
 	screen tcell.Screen, plotX, plotY, plotWidth, plotHeight int, low, high float64,
 ) {
-	var count = len(inst.points)
-	for col := range plotWidth {
-		var from = col * count / plotWidth
-		var to = max((col+1)*count/plotWidth, from+1)
+	var start = inst.window.Start
+	var span = float64(inst.window.End.Sub(start))
+	var period = inst.window.Period
+	var columnTime = func(col int) time.Time {
+		return start.Add(time.Duration(span * float64(col) / float64(plotWidth)))
+	}
 
-		var value = inst.points[from].Value
-		for _, p := range inst.points[from:to] {
-			value = math.Max(value, p.Value)
+	// next is the first point that can still overlap this column or a later one
+	var next = 0
+	for col := range plotWidth {
+		var colStart, colEnd = columnTime(col), columnTime(col + 1)
+		for next < len(inst.points) && !inst.points[next].Time.Add(period).After(colStart) {
+			next++
+		}
+
+		var value, found = 0.0, false
+		for _, p := range inst.points[next:] {
+			if !p.Time.Before(colEnd) {
+				break
+			}
+			if !found || p.Value > value {
+				value, found = p.Value, true
+			}
+		}
+
+		var bottomY = plotY + plotHeight - 1
+		if !found {
+			screen.SetContent(plotX+col, bottomY, gapGlyph, nil, inst.gapStyle)
+			continue
 		}
 
 		var eighths = int(math.Round((value - low) / (high - low) * float64(plotHeight*8)))
@@ -202,8 +301,7 @@ func (inst *TimeSeriesChart) drawBars(
 			if filled == 0 {
 				break
 			}
-			var cellY = plotY + plotHeight - 1 - row
-			screen.SetContent(plotX+col, cellY, barGlyphs[filled-1], nil, inst.barStyle)
+			screen.SetContent(plotX+col, bottomY-row, barGlyphs[filled-1], nil, inst.barStyle)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/cloudwatch/cloudwatchfake"
+	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/uitest"
 
 	cwTypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
@@ -91,6 +92,47 @@ func TestMetricChartView__ShowingChartRequestsTheSelectedMetric(t *testing.T) {
 			t.Errorf("title = %q", title)
 		}
 	})
+}
+
+func TestMetricChartView__ChartCoversTheRequestedWindow(t *testing.T) {
+	var api = cloudwatchfake.NewMetrics(cloudwatchfake.WithMetricData(newMetricData(1, 5, 3)))
+	var view = newChartView(t, api)
+
+	onChartUI(t, view, func() {
+		view.SetMetric(newMetric("AWS/Lambda", "Invocations"))
+		view.SetVisible(true)
+	})
+
+	awaitChartState(t, view, func() bool { return len(view.GetPoints()) == 3 })
+	onChartUI(t, view, func() {
+		var want = core.ChartWindow{Start: chartNow.Add(-3 * time.Hour), End: chartNow, Period: time.Minute}
+		if got := view.GetWindow(); got != want {
+			t.Errorf("window = %+v, want %+v", got, want)
+		}
+	})
+}
+
+func TestMetricChartView__OnlyCountStatisticsStartTheAxisAtZero(t *testing.T) {
+	var tests = map[string]bool{"Sum": true, "SampleCount": true, "Average": false, "Maximum": false}
+	for stat, zeroBased := range tests {
+		t.Run(stat, func(t *testing.T) {
+			var api = cloudwatchfake.NewMetrics(cloudwatchfake.WithMetricData(newMetricData(480, 520)))
+			var view = newChartView(t, api)
+
+			onChartUI(t, view, func() {
+				view.SetStatistic(stat)
+				view.SetMetric(newMetric("AWS/Lambda", "Duration"))
+				view.SetVisible(true)
+			})
+
+			awaitChartState(t, view, func() bool { return len(view.GetPoints()) == 2 })
+			onChartUI(t, view, func() {
+				if got := view.IsZeroBased(); got != zeroBased {
+					t.Errorf("zero based = %v, want %v", got, zeroBased)
+				}
+			})
+		})
+	}
 }
 
 func TestMetricChartView__SelectingMetricWhileVisibleLoadsImmediately(t *testing.T) {

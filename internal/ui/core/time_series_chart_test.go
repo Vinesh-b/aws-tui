@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,23 @@ func chartPoints(values ...float64) []ChartPoint {
 		points = append(points, ChartPoint{Time: chartStart.Add(time.Duration(i) * time.Minute), Value: v})
 	}
 	return points
+}
+
+// chartData gives one point a minute and a window that just covers them.
+func chartData(values ...float64) ([]ChartPoint, ChartWindow) {
+	return chartPoints(values...), minuteWindow(0, len(values))
+}
+
+func minuteWindow(from, to int) ChartWindow {
+	return ChartWindow{
+		Start:  chartStart.Add(time.Duration(from) * time.Minute),
+		End:    chartStart.Add(time.Duration(to) * time.Minute),
+		Period: time.Minute,
+	}
+}
+
+func pointAt(minute int, value float64) ChartPoint {
+	return ChartPoint{Time: chartStart.Add(time.Duration(minute) * time.Minute), Value: value}
 }
 
 func newTestChart() *TimeSeriesChart {
@@ -67,7 +85,7 @@ func assertRows(t *testing.T, got []string, want []string) {
 
 func TestTimeSeriesChart__DrawsBarsAxesAndLabels(t *testing.T) {
 	var chart = newTestChart()
-	chart.SetData(chartPoints(0, 4, 8, 2))
+	chart.SetData(chartData(0, 4, 8, 2))
 
 	var rows = drawChart(t, chart, 6, 5)
 
@@ -82,7 +100,7 @@ func TestTimeSeriesChart__DrawsBarsAxesAndLabels(t *testing.T) {
 
 func TestTimeSeriesChart__ShowsTheLargestValueWhenPointsShareAColumn(t *testing.T) {
 	var chart = newTestChart()
-	chart.SetData(chartPoints(1, 8, 1, 1, 1, 1, 1, 1))
+	chart.SetData(chartData(1, 8, 1, 1, 1, 1, 1, 1))
 
 	var rows = drawChart(t, chart, 6, 5)
 
@@ -92,7 +110,7 @@ func TestTimeSeriesChart__ShowsTheLargestValueWhenPointsShareAColumn(t *testing.
 
 func TestTimeSeriesChart__NonZeroValuesAlwaysShowABar(t *testing.T) {
 	var chart = newTestChart()
-	chart.SetData(chartPoints(0.001, 1000, 1000, 1000))
+	chart.SetData(chartData(0.001, 1000, 1000, 1000))
 
 	var rows = drawChart(t, chart, 12, 5)
 
@@ -116,7 +134,7 @@ func TestTimeSeriesChart__SetDataClearsTheMessage(t *testing.T) {
 	var chart = newTestChart()
 	chart.SetMessage("Loading")
 
-	chart.SetData(chartPoints(1))
+	chart.SetData(chartData(1))
 
 	if chart.GetMessage() != "" || len(chart.GetPoints()) != 1 {
 		t.Errorf("message=%q points=%d", chart.GetMessage(), len(chart.GetPoints()))
@@ -125,7 +143,7 @@ func TestTimeSeriesChart__SetDataClearsTheMessage(t *testing.T) {
 
 func TestTimeSeriesChart__TooSmallToDrawDoesNotPanic(t *testing.T) {
 	var chart = newTestChart()
-	chart.SetData(chartPoints(1, 2, 3))
+	chart.SetData(chartData(1, 2, 3))
 
 	drawChart(t, chart, 3, 2)
 	drawChart(t, chart, 1, 1)
@@ -134,10 +152,93 @@ func TestTimeSeriesChart__TooSmallToDrawDoesNotPanic(t *testing.T) {
 func TestTimeSeriesChart__SinglePointAndConstantValuesDraw(t *testing.T) {
 	var chart = newTestChart()
 
-	chart.SetData(chartPoints(5))
+	chart.SetData(chartData(5))
 	drawChart(t, chart, 10, 6)
-	chart.SetData(chartPoints(0, 0, 0))
+	chart.SetData(chartData(0, 0, 0))
 	drawChart(t, chart, 10, 6)
+	chart.SetZeroBased(false)
+	chart.SetData(chartData(500, 500))
+	drawChart(t, chart, 10, 6)
+	chart.SetData(chartData(0, 0))
+	drawChart(t, chart, 10, 6)
+}
+
+func TestTimeSeriesChart__MissingPeriodsShowAsGaps(t *testing.T) {
+	var chart = newTestChart()
+	var points = []ChartPoint{pointAt(0, 8), pointAt(1, 8), pointAt(6, 8), pointAt(7, 8)}
+	chart.SetData(points, minuteWindow(0, 8))
+
+	var rows = drawChart(t, chart, 10, 5)
+
+	assertRows(t, rows, []string{
+		"8│██    ██",
+		"4│██    ██",
+		"0│██····██",
+	})
+}
+
+func TestTimeSeriesChart__PointsSpanTheColumnsOfTheirPeriod(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetData([]ChartPoint{pointAt(0, 8), pointAt(1, 4)}, minuteWindow(0, 2))
+
+	var rows = drawChart(t, chart, 10, 5)
+
+	assertRows(t, rows, []string{
+		"8│████    ",
+		"4│████▄▄▄▄",
+		"0│████████",
+	})
+}
+
+func TestTimeSeriesChart__TimeAxisLabelsTheWholeWindow(t *testing.T) {
+	var chart = newTestChart()
+	chart.FormatTime = func(t time.Time, span time.Duration) string {
+		return strconv.Itoa(int(t.Sub(chartStart).Minutes()))
+	}
+	// The data only starts 6 minutes into the window
+	chart.SetData([]ChartPoint{pointAt(6, 8), pointAt(9, 8)}, minuteWindow(0, 10))
+
+	var rows = drawChart(t, chart, 14, 5)
+
+	if rows[4] != "  0    5    10" {
+		t.Errorf("time row = %q, want the window start, middle and end", rows[4])
+	}
+}
+
+func TestTimeSeriesChart__FittedAxisStartsNearTheSmallestValue(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetZeroBased(false)
+	chart.SetData(chartData(480, 500, 520))
+
+	var rows = drawChart(t, chart, 10, 5)
+
+	if !strings.HasPrefix(rows[2], "478│") {
+		t.Errorf("bottom row = %q, want the axis to start at 478", rows[2])
+	}
+}
+
+func TestTimeSeriesChart__FittedAxisOfPositiveValuesStopsAtZero(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetZeroBased(false)
+	chart.SetData(chartData(0, 10))
+
+	var rows = drawChart(t, chart, 12, 5)
+
+	if !strings.HasPrefix(rows[2], "    0│") {
+		t.Errorf("bottom row = %q, want the axis to stop at 0", rows[2])
+	}
+}
+
+func TestTimeSeriesChart__EmptyWindowIsTakenFromThePoints(t *testing.T) {
+	var chart = newTestChart()
+
+	chart.SetData(chartPoints(1, 2, 3), ChartWindow{})
+
+	var window = chart.GetWindow()
+	if !window.Start.Equal(chartStart) || !window.End.After(chartStart.Add(2*time.Minute)) {
+		t.Errorf("window = %+v, want it to cover the points", window)
+	}
+	drawChart(t, chart, 10, 5)
 }
 
 func TestFormatCompactNumber__AbbreviatesLargeValues(t *testing.T) {
@@ -183,7 +284,7 @@ func TestTimeSeriesChart__DrawnCellsUseTheThemeBackground(t *testing.T) {
 	t.Cleanup(screen.Fini)
 	screen.SetSize(12, 6)
 	chart.SetRect(0, 0, 12, 6)
-	chart.SetData(chartPoints(0, 3, 5, 8))
+	chart.SetData(chartData(0, 3, 5, 8))
 	chart.Draw(screen)
 
 	for row := range 6 {
