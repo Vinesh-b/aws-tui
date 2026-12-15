@@ -24,7 +24,7 @@ func TestAlarmsHomeView__ResetKeyLoadsAlarmsFromApi(t *testing.T) {
 	uitest.AwaitScreenText(t, appCtx.App, screen, "orders-alarm")
 }
 
-func TestMetricsHomeView__ResetKeyLoadsMetricsFromApi(t *testing.T) {
+func TestMetricsHomeView__ResetKeyLoadsNamespacesFromApi(t *testing.T) {
 	var appCtx = uitest.NewAppContext()
 	var api = cloudwatchfake.NewMetrics(cloudwatchfake.WithMetrics([]cwTypes.Metric{newMetric("AWS/Lambda", "orders-invocations")}))
 	var screen = uitest.ShowPage(t, appCtx.App, NewMetricsHomeView(appCtx, api))

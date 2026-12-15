@@ -13,6 +13,36 @@ const (
 	MetricTabNameChart   = "Chart"
 )
 
+// The pages of the metrics: the namespaces, then the metrics of one of them.
+const (
+	metricsPageNamespaces = iota
+	metricsPageMetrics
+)
+
+type MetricNamespacesPageView struct {
+	*core.ServicePageView
+	NamespaceTable *MetricNamespaceTable
+}
+
+func NewMetricNamespacesPageView(
+	namespaceTable *MetricNamespaceTable,
+	serviceCtx *core.ServiceContext[awsapi.CloudWatchMetricsApi],
+) *MetricNamespacesPageView {
+	var serviceView = core.NewServicePageView(serviceCtx.AppContext)
+	serviceView.MainPage.AddItem(namespaceTable, 0, 1, true)
+
+	serviceView.InitViewNavigation([][]core.View{{namespaceTable}})
+
+	namespaceTable.ErrorMessageCallback = func(text string, a ...any) {
+		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
+	}
+
+	return &MetricNamespacesPageView{
+		ServicePageView: serviceView,
+		NamespaceTable:  namespaceTable,
+	}
+}
+
 type MetricDetailsView struct {
 	*core.ServicePageView
 	MetricListTable    *MetricListTable
@@ -82,6 +112,7 @@ func NewMetricsHomeView(appCtx *core.AppContext, api awsapi.CloudWatchMetricsApi
 
 	var serviceCtx = core.NewServiceViewContext(appCtx, api)
 
+	var namespacesView = NewMetricNamespacesPageView(NewMetricNamespaceTable(serviceCtx), serviceCtx)
 	var metricsDetailsView = NewMetricsDetailsView(
 		NewMetricsTable(serviceCtx),
 		NewMetricDetailsTable(serviceCtx),
@@ -92,9 +123,18 @@ func NewMetricsHomeView(appCtx *core.AppContext, api awsapi.CloudWatchMetricsApi
 
 	var serviceRootView = core.NewServiceRootView(string(core.CLOUDWATCH_METRICS), appCtx)
 
-	serviceRootView.AddAndSwitchToPage("Metrics", metricsDetailsView, true)
+	serviceRootView.
+		AddAndSwitchToPage("Namespaces", namespacesView, true).
+		AddPage("Metrics", metricsDetailsView, true, true)
 
 	serviceRootView.InitPageNavigation()
+
+	var namespaceTable = namespacesView.NamespaceTable
+	namespaceTable.SetSelectedFunc(func(row, column int) {
+		var namespace = namespaceTable.GetSelectedNamespace()
+		metricsDetailsView.MetricListTable.SetNamespace(namespace.Name, namespace.Metrics)
+		serviceRootView.ChangePage(metricsPageMetrics, nil)
+	})
 
 	return serviceRootView
 }

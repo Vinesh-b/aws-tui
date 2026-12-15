@@ -17,6 +17,7 @@ type MetricListTable struct {
 	*core.SelectableTable[types.Metric]
 	selectedMetric types.Metric
 	currentSearch  string
+	namespace      string
 	data           []types.Metric
 	serviceCtx     *core.ServiceContext[awsapi.CloudWatchMetricsApi]
 }
@@ -32,9 +33,10 @@ func NewMetricsTable(
 				"Namespace",
 			},
 			serviceViewCtx.AppContext,
-		).SetColumnExpansion(0, 1).SetFilterColumns(0),
+		).SetColumnExpansion(0, 1).SetFilterColumns(0, 1),
 		selectedMetric: types.Metric{},
 		currentSearch:  "",
+		namespace:      "",
 		data:           nil,
 		serviceCtx:     serviceViewCtx,
 	}
@@ -74,25 +76,47 @@ func (inst *MetricListTable) populateMetricsTable(data []types.Metric) {
 	inst.Select(1, 0)
 }
 
+// SetNamespace shows the metrics of a namespace, which are already known from
+// listing the namespaces. Refreshing lists the metrics of that namespace
+// again.
+func (inst *MetricListTable) SetNamespace(namespace string, metrics []types.Metric) {
+	inst.namespace = namespace
+	inst.data = metrics
+	inst.SetTitleExtra(namespace)
+	inst.populateMetricsTable(inst.data)
+}
+
+// RefreshMetrics lists the metrics of the namespace that is shown, or every
+// metric when none is.
 func (inst *MetricListTable) RefreshMetrics(reset bool) {
 	var dataLoader = core.NewUiDataLoader(inst.serviceCtx.AppContext, 10)
+	var namespace = inst.namespace
+	var data []types.Metric
 
 	dataLoader.AsyncLoadData(func(ctx context.Context) {
-		var data, err = inst.serviceCtx.Api.ListMetrics(ctx, nil, "", "", reset)
+		var err error
+		data, err = inst.serviceCtx.Api.ListMetrics(ctx, nil, namespace, "", reset)
 		if err != nil {
 			inst.ErrorMessageCallback("%s", err.Error())
 		}
+	})
 
+	dataLoader.AsyncUpdateView(inst.Box, func() {
+		// Another namespace was opened while this one loaded
+		if inst.namespace != namespace {
+			return
+		}
 		if !reset {
 			inst.data = append(inst.data, data...)
 		} else {
 			inst.data = data
 		}
-	})
-
-	dataLoader.AsyncUpdateView(inst.Box, func() {
 		inst.populateMetricsTable(inst.data)
 	})
+}
+
+func (inst *MetricListTable) GetNamespace() string {
+	return inst.namespace
 }
 
 func (inst *MetricListTable) SetInputCapture(capture func(event *tcell.EventKey) *tcell.EventKey) {

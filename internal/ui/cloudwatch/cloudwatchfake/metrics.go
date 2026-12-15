@@ -31,7 +31,8 @@ type MetricsApi struct {
 	data    cwTypes.MetricDataResult
 	dataErr error
 
-	requests []DataRequest
+	requests     []DataRequest
+	listRequests []string
 }
 
 type MetricsOption func(*MetricsApi)
@@ -60,6 +61,14 @@ func NewMetrics(options ...MetricsOption) *MetricsApi {
 	return f
 }
 
+// SetMetrics replaces the metrics ListMetrics gives. Safe while background
+// loads run.
+func (f *MetricsApi) SetMetrics(metrics []cwTypes.Metric) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.metrics = slices.Clone(metrics)
+}
+
 // SetDataErr makes every following call of GetMetricData fail. Safe while
 // background loads run.
 func (f *MetricsApi) SetDataErr(err error) {
@@ -73,6 +82,14 @@ func (f *MetricsApi) DataRequests() []DataRequest {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	return slices.Clone(f.requests)
+}
+
+// ListRequests gives the namespaces ListMetrics was asked for, oldest first,
+// with "" for every namespace
+func (f *MetricsApi) ListRequests() []string {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.listRequests)
 }
 
 // Charted gives the names of the metrics whose data was asked for, oldest
@@ -104,5 +121,15 @@ func (f *MetricsApi) ListMetrics(
 ) ([]cwTypes.Metric, error) {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
-	return slices.Clone(f.metrics), f.err
+	f.listRequests = append(f.listRequests, namespace)
+	if namespace == "" {
+		return slices.Clone(f.metrics), f.err
+	}
+	var result []cwTypes.Metric
+	for _, metric := range f.metrics {
+		if aws.ToString(metric.Namespace) == namespace {
+			result = append(result, metric)
+		}
+	}
+	return result, f.err
 }
