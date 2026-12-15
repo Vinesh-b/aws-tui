@@ -90,8 +90,11 @@ type CloudWatchLogsApi interface {
 
 type cloudWatchLogsApi struct {
 	baseApi
-	logEventsPaginator         *cloudwatchlogs.GetLogEventsPaginator
-	logStreamsPaginator        *cloudwatchlogs.DescribeLogStreamsPaginator
+	logEventsPaginator  *cloudwatchlogs.GetLogEventsPaginator
+	logStreamsPaginator *cloudwatchlogs.DescribeLogStreamsPaginator
+	// logGroupsMtx keeps two listings of the log groups, which more than one
+	// view asks for, from paging the same paginator
+	logGroupsMtx               sync.Mutex
 	logGroupsPaginator         *cloudwatchlogs.DescribeLogGroupsPaginator
 	filteredLogEventsPaginator *cloudwatchlogs.FilterLogEventsPaginator
 	// logEventsMtx keeps the paging of the events and the following of them
@@ -115,6 +118,9 @@ func NewCloudWatchLogsApi(
 }
 
 func (inst *cloudWatchLogsApi) ListLogGroups(ctx context.Context, reset bool) ([]types.LogGroup, error) {
+	inst.logGroupsMtx.Lock()
+	defer inst.logGroupsMtx.Unlock()
+
 	if reset || inst.logGroupsPaginator == nil {
 		inst.logGroupsPaginator = cloudwatchlogs.NewDescribeLogGroupsPaginator(
 			inst.clients.cloudwatchlogs,

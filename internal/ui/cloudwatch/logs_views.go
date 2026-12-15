@@ -253,15 +253,9 @@ func NewLogsHomeView(appCtx *core.AppContext, api awsapi.CloudWatchLogsApi) core
 		serviceRootView.ChangePage(logsPageInsights, nil)
 	})
 
-	insightsView.SelectLogGroups = func() {
-		serviceRootView.ChangePage(logsPageGroups, nil)
-		logGroupsView.DisplayMessage(
-			core.InfoPrompt,
-			"No log groups are marked. Mark them with %s, then press %s to query them",
-			core.FormatRune(core.APP_KEY_BINDINGS.Mark),
-			core.FormatRune(core.APP_KEY_BINDINGS.TableQuery),
-		)
-	}
+	// The log groups loaded here don't have to be loaded again to be marked on
+	// the Insights page
+	logGroupsTable.SetLoadedFunc(insightsView.SelectedGroupsTable.SetLogGroups)
 
 	serviceRootView.SetResourceOpener("logs", func(resource arn.ARN) bool {
 		_, ok := core.ArnResourceName(resource, "log-group")

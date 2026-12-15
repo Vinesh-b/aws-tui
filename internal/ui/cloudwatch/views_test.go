@@ -1,6 +1,7 @@
 package cloudwatch
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -86,4 +87,32 @@ func TestLogsHomeView__QueryKeyWithoutMarksQueriesTheGroupItIsOn(t *testing.T) {
 	uitest.OnUI(t, appCtx.App, func() { page.(core.PagedServicePage).MoveServicePage(1) })
 	appCtx.App.QueueUpdateDraw(func() {})
 	uitest.AwaitScreenText(t, appCtx.App, screen, "❬1 marked❭")
+}
+
+func TestLogsHomeView__GroupsOfTheGroupsPageAreMarkedAndQueriedOnTheInsightsPage(t *testing.T) {
+	var appCtx = uitest.NewAppContext()
+	var api = cloudwatchfake.New(
+		cloudwatchfake.WithLogGroups(newLogGroup("/aws/lambda/orders"), newLogGroup("/ecs/carts")),
+	)
+	var page = NewLogsHomeView(appCtx, api)
+	var screen = uitest.ShowPage(t, appCtx.App, page)
+	var root = page.(*logsRootView)
+	uitest.PressRune(t, appCtx.App, core.APP_KEY_BINDINGS.Reset)
+	uitest.AwaitScreenText(t, appCtx.App, screen, "/ecs/carts")
+
+	// Running without marks stays on the page, in the tab to mark them in
+	uitest.OnUI(t, appCtx.App, func() {
+		root.ChangePage(logsPageInsights, nil)
+		root.insightsView.RunQuery()
+	})
+	uitest.PressKey(t, appCtx.App, core.APP_KEY_BINDINGS.Escape)
+	sendRune(t, appCtx, core.APP_KEY_BINDINGS.MoveDownRune, tcell.ModNone)
+	sendRune(t, appCtx, core.APP_KEY_BINDINGS.Mark, tcell.ModNone)
+	uitest.AwaitScreenText(t, appCtx.App, screen, logGroupMarker+" /ecs/carts")
+	uitest.PressKey(t, appCtx.App, core.APP_KEY_BINDINGS.RunQuery)
+
+	uitest.Eventually(t, appCtx.App, func() bool { return len(api.QueryLogGroups()) == 1 }, "the query to start")
+	if got := api.QueryLogGroups()[0]; !slices.Equal(got, []string{"/ecs/carts"}) {
+		t.Errorf("log groups = %v, want the one marked", got)
+	}
 }

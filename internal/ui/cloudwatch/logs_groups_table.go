@@ -26,6 +26,7 @@ type LogGroupsTable struct {
 	selectedLogGroup string
 	marks            *LogGroupMarks
 	queryFunc        func()
+	loadedFunc       func(logGroups []types.LogGroup)
 	serviceCtx       *core.ServiceContext[awsapi.CloudWatchLogsApi]
 }
 
@@ -46,6 +47,7 @@ func NewLogGroupsTable(
 		selectedLogGroup: "",
 		marks:            NewLogGroupMarks(),
 		queryFunc:        func() {},
+		loadedFunc:       func(logGroups []types.LogGroup) {},
 		serviceCtx:       serviceContext,
 	}
 
@@ -134,6 +136,7 @@ func (inst *LogGroupsTable) RefreshLogGroups(reset bool) {
 
 	dataLoader.AsyncUpdateView(inst.Box, func() {
 		inst.populateLogGroupsTable(inst.data)
+		inst.loadedFunc(inst.data)
 	})
 }
 
@@ -155,6 +158,11 @@ func (inst *LogGroupsTable) SetSelectedFunc(handler func(row int, column int)) {
 // groups with Insights
 func (inst *LogGroupsTable) SetQueryFunc(handler func()) {
 	inst.queryFunc = handler
+}
+
+// SetLoadedFunc sets what is done with the log groups each time they are loaded
+func (inst *LogGroupsTable) SetLoadedFunc(handler func(logGroups []types.LogGroup)) {
+	inst.loadedFunc = handler
 }
 
 // Marks are the log groups marked to be queried by Insights

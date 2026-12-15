@@ -27,9 +27,6 @@ type LogsInsightsPageView struct {
 	ResultsTable        *InsightsQueryResultsTable
 	RecordView          *core.SearchableTextView
 	TabView             *core.TabViewHorizontal
-	// SelectLogGroups is called when a query is run without log groups, to
-	// have them marked
-	SelectLogGroups func()
 	// split is the tabs over the results, which is focused in the pane focused
 	// last
 	split      *core.ResizableView
@@ -76,10 +73,6 @@ func NewLogsInsightsPageView(
 		split:               mainPage,
 		serviceCtx:          serviceCtx,
 	}
-	view.SelectLogGroups = func() {
-		resultsTable.ErrorMessageCallback("No log groups marked")
-		tabView.SwitchToTab(InsightsTabGroups)
-	}
 
 	var errorHandler = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.ErrorPrompt, text, a...)
@@ -105,7 +98,7 @@ func (inst *LogsInsightsPageView) initInputCapture() {
 }
 
 // RunQuery runs the query on the marked log groups and moves to the results.
-// Without log groups it has them marked.
+// Without log groups it moves to the tab to mark them in.
 func (inst *LogsInsightsPageView) RunQuery() {
 	var query, err = inst.QueryView.GenerateQuery()
 	if err != nil {
@@ -117,7 +110,13 @@ func (inst *LogsInsightsPageView) RunQuery() {
 
 	var logGroups = inst.SelectedGroupsTable.marks.All()
 	if len(logGroups) == 0 {
-		inst.SelectLogGroups()
+		inst.TabView.SwitchToTab(InsightsTabGroups)
+		inst.serviceCtx.App.SetFocus(inst.SelectedGroupsTable)
+		inst.ResultsTable.ErrorMessageCallback(
+			"No log groups are marked. Load them with %s and mark them with %s",
+			core.FormatRune(core.APP_KEY_BINDINGS.Reset),
+			core.FormatRune(core.APP_KEY_BINDINGS.Mark),
+		)
 		return
 	}
 	inst.ResultsTable.ExecuteQuery(query, logGroups)

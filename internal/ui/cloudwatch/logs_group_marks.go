@@ -6,8 +6,8 @@ import (
 	"aws-tui/internal/utils"
 )
 
-// LogGroupMarks are the log groups marked on the Groups page to be queried by
-// Insights. They are only changed and read on the UI goroutine.
+// LogGroupMarks are the log groups marked to be queried by Insights, on the
+// Groups page or in the Groups tab of the Insights page. They are only changed and read on the UI goroutine.
 type LogGroupMarks struct {
 	groups    utils.StringSet
 	listeners []func()

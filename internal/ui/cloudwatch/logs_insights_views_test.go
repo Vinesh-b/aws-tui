@@ -59,7 +59,7 @@ func TestInsightsPageView__MarkedLogGroupsAreListed(t *testing.T) {
 	uitest.OnUI(t, app, func() { view.SelectedGroupsTable.marks.Add("/aws/lambda/orders") })
 
 	uitest.Eventually(t, app, func() bool {
-		return view.SelectedGroupsTable.GetCellText(1, 0) == "/aws/lambda/orders"
+		return view.SelectedGroupsTable.GetCellText(1, logGroupNameCol) == "/aws/lambda/orders"
 	}, "the marked group is listed")
 }
 
@@ -73,12 +73,15 @@ func TestInsightsPageView__RunningWithoutLogGroupsMovesToThemAndReportsIt(t *tes
 
 	uitest.OnUI(t, app, func() { view.RunQuery() })
 
-	if got := uitest.AwaitError(t, received); got != "No log groups marked" {
+	if got := uitest.AwaitError(t, received); !strings.HasPrefix(got, "No log groups are marked") {
 		t.Errorf("message = %q", got)
 	}
 	uitest.OnUI(t, app, func() {
 		if name, _ := view.TabView.GetCurrentTab(); name != InsightsTabGroups {
 			t.Errorf("tab = %q, want %q", name, InsightsTabGroups)
+		}
+		if !view.SelectedGroupsTable.HasFocus() {
+			t.Error("the log groups do not have focus")
 		}
 	})
 	if started := api.QueryLogGroups(); len(started) != 0 {
