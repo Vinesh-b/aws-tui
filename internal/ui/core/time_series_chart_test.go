@@ -299,3 +299,123 @@ func TestTimeSeriesChart__DrawnCellsUseTheThemeBackground(t *testing.T) {
 		}
 	}
 }
+
+func TestTimeSeriesChart__ThresholdAboveTheDataRaisesTheAxisAndIsDrawn(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 8}})
+	chart.SetData(chartData(2, 2, 2, 2))
+
+	var rows = drawChart(t, chart, 6, 5)
+
+	assertRows(t, rows, []string{
+		"8│╌╌╌╌",
+		"4│    ",
+		"0│▆▆▆▆",
+	})
+}
+
+// drawChartCells draws the chart and gives its screen, to read the styles of
+// the cells
+func drawChartCells(t *testing.T, chart *TimeSeriesChart, width, height int) tcell.SimulationScreen {
+	t.Helper()
+	var screen = tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("failed to init screen: %v", err)
+	}
+	t.Cleanup(screen.Fini)
+	screen.SetSize(width, height)
+	chart.SetRect(0, 0, width, height)
+	chart.Draw(screen)
+	return screen
+}
+
+func cellColoursAt(screen tcell.SimulationScreen, x, y int) (fg tcell.Color, bg tcell.Color) {
+	var _, style, _ = screen.Get(x, y)
+	fg, bg, _ = style.Decompose()
+	return fg, bg
+}
+
+func TestTimeSeriesChart__LineIsDrawnThroughTheBars(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 4}})
+	chart.SetData(chartData(8, 0, 0, 0))
+
+	assertRows(t, drawChart(t, chart, 6, 5), []string{"8│█   ", "4│╌╌╌╌"})
+
+	var screen = drawChartCells(t, chart, 6, 5)
+	if _, bg := cellColoursAt(screen, 2, 1); bg != chart.barColour {
+		t.Errorf("background of the line over the bar = %v, want the bar colour", bg)
+	}
+	if _, bg := cellColoursAt(screen, 3, 1); bg == chart.barColour {
+		t.Error("the line away from the bars has the bar colour behind it")
+	}
+}
+
+func TestTimeSeriesChart__LineTakesTheBarColourWhereTheBarFillsHalfTheCell(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 4}})
+	// In the row of the line, the second bar fills 3 eighths, the third 5
+	chart.SetData(chartData(8, 11.0/3, 13.0/3, 0))
+
+	var screen = drawChartCells(t, chart, 6, 5)
+
+	if _, bg := cellColoursAt(screen, 3, 1); bg == chart.barColour {
+		t.Error("a bar under half the cell gives the line its colour")
+	}
+	if _, bg := cellColoursAt(screen, 4, 1); bg != chart.barColour {
+		t.Error("a bar over half the cell does not give the line its colour")
+	}
+}
+
+func TestTimeSeriesChart__ThresholdValueIsOnTheAxisInTheColourOfTheLine(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 5}})
+	chart.SetData(chartData(8, 0, 0, 0))
+
+	assertRows(t, drawChart(t, chart, 6, 7), []string{"8│█   ", "5│╌╌╌╌", "4│█   "})
+
+	var screen = drawChartCells(t, chart, 6, 7)
+	var lineColour, _ = cellColoursAt(screen, 3, 1)
+	if fg, _ := cellColoursAt(screen, 0, 1); fg != lineColour {
+		t.Errorf("axis value colour = %v, want %v of the line", fg, lineColour)
+	}
+}
+
+func TestTimeSeriesChart__LabelsAreInALegendUnderTheTimeAxis(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 8, Label: "hi"}, {Value: 4, Label: "lo"}})
+	chart.SetData(chartData(0, 0, 0, 0))
+
+	var rows = drawChart(t, chart, 16, 6)
+
+	if rows[3] != " └──────────────" {
+		t.Errorf("row 3 = %q, want the time axis, as the legend takes a row", rows[3])
+	}
+	if got := strings.TrimRight(rows[5], " "); got != "  ╌ hi  ╌ lo" {
+		t.Errorf("legend = %q, want both labels", got)
+	}
+}
+
+func TestTimeSeriesChart__LongLegendIsCut(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 8, Label: "orders-alarm"}})
+	chart.SetData(chartData(0, 0, 0, 0))
+
+	var rows = drawChart(t, chart, 7, 6)
+
+	if rows[5] != "  ╌ or…" {
+		t.Errorf("legend = %q, want it cut to the plot", rows[5])
+	}
+}
+
+func TestTimeSeriesChart__NoLegendWithoutLabels(t *testing.T) {
+	var chart = newTestChart()
+	chart.SetThresholds([]ChartThreshold{{Value: 8}})
+	chart.SetData(chartData(0, 0, 0, 0))
+
+	var rows = drawChart(t, chart, 6, 5)
+
+	if rows[3] != " └────" {
+		t.Errorf("row 3 = %q, want the time axis in its usual row", rows[3])
+	}
+}

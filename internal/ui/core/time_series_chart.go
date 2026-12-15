@@ -25,12 +25,21 @@ type ChartWindow struct {
 	Period time.Duration
 }
 
+// ChartThreshold is a value drawn as a line across the chart, such as the
+// threshold of an alarm.
+type ChartThreshold struct {
+	Value float64
+	Label string
+}
+
 // barGlyphs fill a cell from the bottom in eighths.
 var barGlyphs = [...]rune{'▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'}
 
 // gapGlyph marks a column with no points, so missing data looks different
 // from a value at the bottom of the axis.
 const gapGlyph = '·'
+
+const thresholdGlyph = '╌'
 
 // TimeSeriesChart draws points as a bar chart with value and time axes. The
 // columns are spread evenly over the window, so missing periods show as gaps.
@@ -40,11 +49,14 @@ type TimeSeriesChart struct {
 	*tview.Box
 	points      []ChartPoint
 	window      ChartWindow
+	thresholds  []ChartThreshold
 	zeroBased   bool
 	message     string
+	barColour   tcell.Color
 	barStyle    tcell.Style
 	axisStyle   tcell.Style
 	gapStyle    tcell.Style
+	lineStyle   tcell.Style
 	FormatValue func(value float64) string
 	FormatTime  func(t time.Time, span time.Duration) string
 }
@@ -58,9 +70,11 @@ func NewTimeSeriesChart(title string, appContext *AppContext) *TimeSeriesChart {
 	var chart = &TimeSeriesChart{
 		Box:         tview.NewBox(),
 		zeroBased:   true,
+		barColour:   appContext.Theme.TertiaryTextColour,
 		barStyle:    background.Foreground(appContext.Theme.TertiaryTextColour),
 		axisStyle:   axisStyle,
 		gapStyle:    axisStyle.Dim(true),
+		lineStyle:   background.Foreground(appContext.Theme.ErrorTextColour),
 		FormatValue: FormatCompactNumber,
 		FormatTime:  formatChartTime,
 	}
@@ -111,6 +125,16 @@ func (inst *TimeSeriesChart) SetData(points []ChartPoint, window ChartWindow) {
 	inst.message = ""
 }
 
+// SetThresholds sets the lines drawn across the chart. The value axis always
+// takes them in, so they can be seen against the data.
+func (inst *TimeSeriesChart) SetThresholds(thresholds []ChartThreshold) {
+	inst.thresholds = thresholds
+}
+
+func (inst *TimeSeriesChart) GetThresholds() []ChartThreshold {
+	return inst.thresholds
+}
+
 // SetZeroBased chooses whether the value axis always includes zero. Counts
 // read best from zero, while values such as latency that stay well above it
 // are easier to read on an axis fitted to the data.
@@ -146,6 +170,10 @@ func (inst *TimeSeriesChart) valueRange() (low float64, high float64) {
 	for _, p := range inst.points {
 		low = math.Min(low, p.Value)
 		high = math.Max(high, p.Value)
+	}
+	for _, threshold := range inst.thresholds {
+		low = math.Min(low, threshold.Value)
+		high = math.Max(high, threshold.Value)
 	}
 
 	if inst.zeroBased {
@@ -189,16 +217,54 @@ func (inst *TimeSeriesChart) Draw(screen tcell.Screen) {
 	for _, label := range labels {
 		labelWidth = max(labelWidth, utf8.RuneCountInString(label))
 	}
+	for _, threshold := range inst.thresholds {
+		labelWidth = max(labelWidth, utf8.RuneCountInString(inst.FormatValue(threshold.Value)))
+	}
+
+	var legend = inst.legend()
+	var legendRows = 0
+	if len(legend) > 0 {
+		legendRows = 1
+	}
 
 	var plotX = x + labelWidth + 1
 	var plotWidth = width - labelWidth - 1
-	var plotHeight = height - 2
+	var plotHeight = height - 2 - legendRows
 	if plotWidth < 2 || plotHeight < 1 {
 		return
 	}
 
 	inst.drawAxes(screen, x, y, labelWidth, plotX, plotWidth, plotHeight, labels[:])
-	inst.drawBars(screen, plotX, y, plotWidth, plotHeight, low, high)
+	var fills = inst.drawBars(screen, plotX, y, plotWidth, plotHeight, low, high)
+	// The lines go over the bars, so neither hides the other
+	inst.drawThresholds(screen, x, labelWidth, plotX, y, plotWidth, plotHeight, low, high, fills)
+	if legendRows > 0 {
+		inst.printWith(screen, plotX, y+plotHeight+2, plotX+plotWidth, truncate(legend, plotWidth), inst.lineStyle)
+	}
+}
+
+// legend names the thresholds that have a label, after the glyph of their line.
+func (inst *TimeSeriesChart) legend() string {
+	var entries []string
+	for _, threshold := range inst.thresholds {
+		if len(threshold.Label) > 0 {
+			entries = append(entries, string(thresholdGlyph)+" "+threshold.Label)
+		}
+	}
+	return strings.Join(entries, "  ")
+}
+
+// truncate shortens text to width runes, ending it with an ellipsis when it
+// was cut.
+func truncate(text string, width int) string {
+	var runes = []rune(text)
+	if len(runes) <= width {
+		return text
+	}
+	if width < 1 {
+		return ""
+	}
+	return string(runes[:width-1]) + "…"
 }
 
 func (inst *TimeSeriesChart) drawAxes(
@@ -247,19 +313,55 @@ func (inst *TimeSeriesChart) drawTimeLabels(screen tcell.Screen, plotX, plotWidt
 	}
 }
 
-// print writes text without going past maxX.
+// drawThresholds draws each threshold as a line in the row of its value, over
+// the bars, with the value on the axis. Where a bar fills at least half of a
+// cell of the line, the cell takes the colour of the bar behind the line.
+func (inst *TimeSeriesChart) drawThresholds(
+	screen tcell.Screen, x, labelWidth, plotX, plotY, plotWidth, plotHeight int,
+	low, high float64, fills []int,
+) {
+	for _, threshold := range inst.thresholds {
+		var fromBottom = int((threshold.Value - low) / (high - low) * float64(plotHeight))
+		var row = min(max(fromBottom, 0), plotHeight-1)
+		var rowY = plotY + plotHeight - 1 - row
+		for col := range plotWidth {
+			var style = inst.lineStyle
+			if fills[col]-row*8 >= 4 {
+				style = style.Background(inst.barColour)
+			}
+			screen.SetContent(plotX+col, rowY, thresholdGlyph, nil, style)
+		}
+
+		// The value of the line takes the place of an axis label in its row
+		var label = inst.FormatValue(threshold.Value)
+		for col := range labelWidth {
+			screen.SetContent(x+col, rowY, ' ', nil, inst.axisStyle)
+		}
+		var pad = labelWidth - utf8.RuneCountInString(label)
+		inst.printWith(screen, x+pad, rowY, plotX, label, inst.lineStyle)
+	}
+}
+
+// print writes text in the style of the axes without going past maxX.
 func (inst *TimeSeriesChart) print(screen tcell.Screen, x, y, maxX int, text string) {
+	inst.printWith(screen, x, y, maxX, text, inst.axisStyle)
+}
+
+func (inst *TimeSeriesChart) printWith(screen tcell.Screen, x, y, maxX int, text string, style tcell.Style) {
 	for i, r := range []rune(text) {
 		if x+i >= maxX {
 			return
 		}
-		screen.SetContent(x+i, y, r, nil, inst.axisStyle)
+		screen.SetContent(x+i, y, r, nil, style)
 	}
 }
 
+// drawBars draws the bars and gives how many eighths of a cell high each
+// column is filled, 0 for a gap.
 func (inst *TimeSeriesChart) drawBars(
 	screen tcell.Screen, plotX, plotY, plotWidth, plotHeight int, low, high float64,
-) {
+) []int {
+	var fills = make([]int, plotWidth)
 	var start = inst.window.Start
 	var span = float64(inst.window.End.Sub(start))
 	var period = inst.window.Period
@@ -295,6 +397,7 @@ func (inst *TimeSeriesChart) drawBars(
 		if value > low && eighths == 0 {
 			eighths = 1
 		}
+		fills[col] = eighths
 
 		for row := range plotHeight {
 			var filled = min(max(eighths-row*8, 0), 8)
@@ -304,6 +407,7 @@ func (inst *TimeSeriesChart) drawBars(
 			screen.SetContent(plotX+col, bottomY-row, barGlyphs[filled-1], nil, inst.barStyle)
 		}
 	}
+	return fills
 }
 
 // ChartSummary describes the range of the values, for use in a title.
