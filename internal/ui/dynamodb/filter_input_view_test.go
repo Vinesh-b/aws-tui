@@ -1,6 +1,13 @@
 package dynamodb
 
-import "testing"
+import (
+	"testing"
+
+	"aws-tui/internal/ui/core"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+)
 
 func TestFilterInputView__ParseInputFields(t *testing.T) {
 	var tests = []struct {
@@ -153,5 +160,43 @@ func TestFilterInputView__GenerateFilterConditionPropagatesInputError(t *testing
 
 	if err == nil {
 		t.Error("expected an error for missing attribute name")
+	}
+}
+
+// valueInputsShown are the value inputs on the second line of the filter
+// once the condition is entered
+func valueInputsShown(t *testing.T, condition string) []*core.InputField {
+	t.Helper()
+	var view = newFilterView(filterFields{"name", "string", condition, "", ""})
+	view.Condition.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
+
+	var line2 = view.GetItem(1).(*tview.Flex)
+	var shown []*core.InputField
+	for i := range line2.GetItemCount() {
+		if input, ok := line2.GetItem(i).(*core.InputField); ok {
+			shown = append(shown, input)
+		}
+	}
+	return shown
+}
+
+func TestFilterInputView__ValueInputsMatchTheCondition(t *testing.T) {
+	var tests = []struct {
+		condition string
+		want      int
+	}{
+		{"exists", 0},
+		{"nexists", 0},
+		{" Exists ", 0},
+		{"eq", 1},
+		{"begins", 1},
+		{"between", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.condition, func(t *testing.T) {
+			if got := valueInputsShown(t, tt.condition); len(got) != tt.want {
+				t.Errorf("value inputs shown = %d, want %d", len(got), tt.want)
+			}
+		})
 	}
 }

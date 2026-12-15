@@ -200,3 +200,53 @@ func TestGenericTable__ResultsOfReplacedQueryAreDropped(t *testing.T) {
 		uitest.AwaitRows(t, app, table, []core.TableRow{{"id"}, {"latest"}})
 	})
 }
+
+func TestGenericTable__ScanRunsAgainstSelectedIndex(t *testing.T) {
+	var api = dynamodbfake.New(dynamodbfake.WithDescription(newDescriptionWithGsi()), dynamodbfake.WithItems([]map[string]any{{"id": "u1"}}))
+	var serviceCtx = uitest.NewServiceContextWith[awsapi.DynamoDBApi](api)
+	var table = NewDynamoDBGenericTable(serviceCtx)
+	uitest.RunApp(t, serviceCtx.App)
+	var rowsAre = func(count int) func() bool {
+		return func() bool { return table.GetTable().GetRowCount() == count }
+	}
+	uitest.OnUI(t, serviceCtx.App, func() {
+		table.SetSelectedTable("users")
+		table.ExecuteSearch(DDBTableScan, expression.Expression{}, true)
+	})
+	uitest.Eventually(t, serviceCtx.App, rowsAre(2))
+
+	uitest.OnUI(t, serviceCtx.App, func() {
+		api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
+		var input = table.scanInputView.Input
+		input.indexDropDown.SetCurrentOption(2)
+		input.ScanDoneButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
+	})
+	uitest.Eventually(t, serviceCtx.App, rowsAre(3))
+
+	var want = []string{"", "byTeam"}
+	if got := api.ScannedIndexes(); !slices.Equal(got, want) {
+		t.Errorf("scanned indexes = %q, want %q", got, want)
+	}
+}
+
+func TestItemsPageView__OpeningTableScansTableNotLastIndex(t *testing.T) {
+	var api = dynamodbfake.New(dynamodbfake.WithDescription(newDescriptionWithGsi()), dynamodbfake.WithItems([]map[string]any{{"id": "u1"}}))
+	var serviceCtx = uitest.NewServiceContextWith[awsapi.DynamoDBApi](api)
+	var view = NewDynamoDBItemsPageView(NewDynamoDBGenericTable(serviceCtx), serviceCtx)
+	var table = view.ItemsTable
+	uitest.RunApp(t, serviceCtx.App)
+
+	uitest.OnUI(t, serviceCtx.App, func() {
+		table.SetSelectedTable("users")
+		table.searchIndexName = "byEmail"
+		table.ExecuteSearch(DDBTableQuery, expression.Expression{}, true)
+	})
+	uitest.Eventually(t, serviceCtx.App, func() bool { return len(api.QueriedIndexes()) == 1 })
+
+	uitest.OnUI(t, serviceCtx.App, func() { view.LoadTableItems("users") })
+	uitest.Eventually(t, serviceCtx.App, func() bool { return len(api.ScannedIndexes()) == 1 })
+
+	if got := api.ScannedIndexes(); got[0] != "" {
+		t.Errorf("scanned index = %q, want the table", got[0])
+	}
+}

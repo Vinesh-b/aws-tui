@@ -130,7 +130,7 @@ func (inst *dynamoDBApi) ScanTable(
 	if force || inst.scanPaginator == nil {
 		inst.scanPaginator = dynamodb.NewScanPaginator(client, &dynamodb.ScanInput{
 			TableName:                 aws.String(tableName),
-			Limit:                     aws.Int32(20),
+			Limit:                     aws.Int32(100),
 			FilterExpression:          scanExpression.Filter(),
 			ExpressionAttributeNames:  scanExpression.Names(),
 			ExpressionAttributeValues: scanExpression.Values(),

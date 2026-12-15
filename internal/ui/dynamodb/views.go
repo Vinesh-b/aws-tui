@@ -148,6 +148,8 @@ func (inst *DynamoDBItemsPageView) LoadTableItems(tableName string) {
 	inst.ItemsTable.SetSelectedTable(tableName)
 	inst.AddItemView.SetSelectedTable(tableName)
 	inst.UpdateItemView.SetSelectedTable(tableName)
+	// Opening a table scans the table itself, not the index of the last search
+	inst.ItemsTable.searchIndexName = ""
 	inst.ItemsTable.ExecuteSearch(DDBTableScan, expression.Expression{}, true)
 }
 

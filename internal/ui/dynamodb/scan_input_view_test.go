@@ -1,6 +1,7 @@
 package dynamodb
 
 import (
+	"slices"
 	"testing"
 
 	"aws-tui/internal/ui/core"
@@ -16,11 +17,44 @@ func newScanView(projection string, filters ...filterFields) *DynamoDBScanInputV
 	return view
 }
 
-func TestScanInputView__RequiresFirstFilter(t *testing.T) {
-	var _, err = newScanView("").GenerateScanExpression()
+func TestScanInputView__NoFiltersScansEverything(t *testing.T) {
+	var expr, err = newScanView("").GenerateScanExpression()
 
-	if err == nil || err.Error() != "MISSING_REQUIRED_INPUT: Attribute name not set" {
-		t.Errorf("error = %v, want missing attribute name", err)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if expr.Filter() != nil || expr.Projection() != nil {
+		t.Errorf("filter, projection = %v, %v, want neither", expr.Filter(), expr.Projection())
+	}
+}
+
+func TestScanInputView__ProjectionWithoutFilters(t *testing.T) {
+	var expr, err = newScanView("id,name").GenerateScanExpression()
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if expr.Filter() != nil {
+		t.Errorf("unexpected filter %q", *expr.Filter())
+	}
+	if got := *expr.Projection(); got != "#0, #1" {
+		t.Errorf("projection = %q, want %q", got, "#0, #1")
+	}
+}
+
+func TestScanInputView__EmptyFiltersAreSkipped(t *testing.T) {
+	var view = newScanView("",
+		filterFields{},
+		filterFields{"age", "number", "gt", "18", ""},
+	)
+
+	var expr, err = view.GenerateScanExpression()
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := *expr.Filter(); got != "#0 > :0" {
+		t.Errorf("filter = %q, want %q", got, "#0 > :0")
 	}
 }
 
@@ -56,19 +90,43 @@ func TestScanInputView__CombinesValidFiltersWithAnd(t *testing.T) {
 	}
 }
 
-func TestScanInputView__IgnoresInvalidAdditionalFilters(t *testing.T) {
+func TestScanInputView__InvalidFilterIsAnError(t *testing.T) {
 	var view = newScanView("",
 		filterFields{"age", "number", "gt", "18", ""},
 		filterFields{"name", "string", "like", "x", ""},
 	)
 
-	var expr, err = view.GenerateScanExpression()
+	var _, err = view.GenerateScanExpression()
 
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if err == nil || err.Error() != "Filter 2: INVALID_OPTION: Invalid condition set" {
+		t.Errorf("error = %v, want the condition of filter 2 to be invalid", err)
 	}
-	if got := *expr.Filter(); got != "#0 > :0" {
-		t.Errorf("filter = %q, want %q", got, "#0 > :0")
+}
+
+func TestScanInputView__ListsTableAndIndexes(t *testing.T) {
+	var view = NewDynamoDBScanInputView(uitest.NewAppContext())
+
+	view.SetKeySchema(newDescriptionWithGsi())
+
+	var names []string
+	for _, index := range view.indexes {
+		names = append(names, index.name)
+	}
+	if want := []string{"", "byEmail", "byTeam"}; !slices.Equal(names, want) {
+		t.Errorf("indexes = %q, want %q", names, want)
+	}
+	if got := view.GetSelectedIndexName(); got != "" {
+		t.Errorf("selected index = %q, want the table", got)
+	}
+
+	view.indexDropDown.SetCurrentOption(2)
+	if got := view.GetSelectedIndexName(); got != "byTeam" {
+		t.Errorf("selected index = %q, want byTeam", got)
+	}
+
+	view.SetKeySchema(newDescriptionWithGsi())
+	if got := view.GetSelectedIndexName(); got != "byTeam" {
+		t.Errorf("selected index after reload = %q, want byTeam to be kept", got)
 	}
 }
 

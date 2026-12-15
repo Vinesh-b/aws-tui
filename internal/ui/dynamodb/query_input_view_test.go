@@ -2,6 +2,7 @@ package dynamodb
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"aws-tui/internal/ui/uitest"
@@ -142,13 +143,21 @@ func TestQueryInputView__AppliesFilterWhenValid(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__InvalidFilterIsIgnored(t *testing.T) {
+func TestQueryInputView__InvalidFilterIsAnError(t *testing.T) {
 	var view = newQueryView(queryFields{
 		pk:     "user-1",
 		filter: filterFields{"age", "number", "gt", "not-a-number", ""},
 	})
 
-	var expr, err = view.GenerateQueryExpression()
+	var _, err = view.GenerateQueryExpression()
+
+	if err == nil || !strings.HasPrefix(err.Error(), "Filter: INVALID_OPTION: Value 1 conversion failed") {
+		t.Errorf("error = %v, want the value of the filter to be invalid", err)
+	}
+}
+
+func TestQueryInputView__EmptyFilterIsSkipped(t *testing.T) {
+	var expr, err = newQueryView(queryFields{pk: "user-1"}).GenerateQueryExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

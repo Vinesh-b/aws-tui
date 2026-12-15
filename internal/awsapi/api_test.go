@@ -17,6 +17,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	cwTypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	snsTypes "github.com/aws/aws-sdk-go-v2/service/sns/types"
 	sqsTypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -1941,5 +1942,28 @@ func TestNewAwsApiClients__KeepsTheConfigAndProfile(t *testing.T) {
 	if clients.Config.Region != "eu-west-1" || clients.Profile != "beta" || clients.Sts == nil {
 		t.Errorf("clients = region %q, profile %q, sts %v, want eu-west-1, beta and an sts client",
 			clients.Config.Region, clients.Profile, clients.Sts)
+	}
+}
+
+func TestDynamoDBScanTableAsksForAPageOf100FromTheIndex(t *testing.T) {
+	var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response {
+		return jsonResponse(`{"Items":[{"id":{"S":"a1"}}]}`)
+	})
+
+	var items, err = NewDynamoDBApi(fake.clients, testLogger()).ScanTable(
+		context.Background(), "orders", expression.Expression{}, "byStatus", true,
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(items) != 1 || items[0]["id"] != "a1" {
+		t.Errorf("items = %v, want the item a1", items)
+	}
+
+	var body = fake.requestBody(0)
+	for _, want := range []string{`"Limit":100`, `"IndexName":"byStatus"`, `"TableName":"orders"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("request = %s, want it to have %s", body, want)
+		}
 	}
 }

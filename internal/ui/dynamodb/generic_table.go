@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/ui/core"
@@ -123,6 +124,7 @@ func NewDynamoDBGenericTable(
 			table.ErrorMessageCallback("%s", err.Error())
 			return
 		}
+		table.searchIndexName = scanView.Input.GetSelectedIndexName()
 		table.ExecuteSearch(DDBTableScan, expr, true)
 	})
 
@@ -176,15 +178,21 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 	}
 	inst.table.SetFixed(1, fixedCols)
 	inst.queryInputView.Input.SetKeySchema(inst.tableDescription)
+	inst.scanInputView.Input.SetKeySchema(inst.tableDescription)
 
+	// New attributes go after the columns already shown, in order of name, so
+	// the columns stay in the same place between loads
+	var newHeadings []string
 	for _, rowData := range inst.data {
 		for heading := range rowData {
-			var headingIdx = len(inst.attributeIdxMap)
-			var _, ok = inst.attributeIdxMap[heading]
-			if !ok {
-				inst.attributeIdxMap[heading] = headingIdx
+			if _, ok := inst.attributeIdxMap[heading]; !ok && !slices.Contains(newHeadings, heading) {
+				newHeadings = append(newHeadings, heading)
 			}
 		}
+	}
+	slices.Sort(newHeadings)
+	for _, heading := range newHeadings {
+		inst.attributeIdxMap[heading] = len(inst.attributeIdxMap)
 	}
 
 	for rowIdx, rowData := range inst.data {
@@ -278,7 +286,7 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 
 		switch operation {
 		case DDBTableScan:
-			data, err = inst.serviceCtx.Api.ScanTable(ctx, tableName, expr, "", reset)
+			data, err = inst.serviceCtx.Api.ScanTable(ctx, tableName, expr, indexName, reset)
 		case DDBTableQuery:
 			data, err = inst.serviceCtx.Api.QueryTable(ctx, tableName, expr, indexName, reset)
 		}

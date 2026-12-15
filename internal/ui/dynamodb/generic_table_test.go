@@ -134,3 +134,38 @@ func TestGenericTable__NoSelectedItemWhenOnlyHeadingsOrEmpty(t *testing.T) {
 		t.Error("expected no item for the heading row")
 	}
 }
+
+func TestGenericTable__OtherColumnsAreInOrderOfName(t *testing.T) {
+	var item = map[string]any{"id": "u1", "ts": "2024"}
+	for _, name := range []string{"zeta", "alpha", "mid", "beta", "omega", "gamma", "delta", "kappa"} {
+		item[name] = name
+	}
+	var want = []string{"id", "ts", "alpha", "beta", "delta", "gamma", "kappa", "mid", "omega", "zeta"}
+
+	// Maps are read in a different order each time, so one load in order
+	// could be luck
+	for range 20 {
+		var table = newResultsTable(item)
+		table.tableDescription = newTableDescription("users", hashKey("id"), rangeKey("ts"))
+
+		table.populateDynamoDBTable(false)
+
+		if got := headings(table); !slices.Equal(got, want) {
+			t.Fatalf("headings = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestGenericTable__LoadingMoreKeepsColumnsAndAddsNewOnesAfter(t *testing.T) {
+	var table = newResultsTable(map[string]any{"id": "u1", "name": "alice", "age": 30})
+	table.tableDescription = newTableDescription("users", hashKey("id"))
+	table.populateDynamoDBTable(false)
+
+	table.data = append(table.data, map[string]any{"id": "u2", "zip": "123", "city": "x", "age": 4})
+	table.populateDynamoDBTable(true)
+
+	var want = []string{"id", "age", "name", "city", "zip"}
+	if got := headings(table); !slices.Equal(got, want) {
+		t.Errorf("headings = %v, want %v", got, want)
+	}
+}

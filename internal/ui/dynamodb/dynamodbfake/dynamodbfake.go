@@ -48,6 +48,7 @@ type Api struct {
 	updateErr    error
 	deleteErr    error
 	queryIndexes []string
+	scanIndexes  []string
 	puts         []Put
 	updates      []Update
 	deleted      []ItemRef
@@ -104,6 +105,13 @@ func (f *Api) QueriedIndexes() []string {
 	return slices.Clone(f.queryIndexes)
 }
 
+// ScannedIndexes returns the index name of every scan made so far.
+func (f *Api) ScannedIndexes() []string {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.scanIndexes)
+}
+
 func (f *Api) Puts() []Put {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
@@ -145,6 +153,7 @@ func (f *Api) ScanTable(
 ) ([]map[string]any, error) {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
+	f.scanIndexes = append(f.scanIndexes, indexName)
 	return f.items, f.err
 }
 

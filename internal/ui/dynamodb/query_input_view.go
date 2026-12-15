@@ -254,27 +254,43 @@ func keyLabel(prefix string, name string) string {
 // can be queried. The selected index is kept if the table still has it.
 func (inst *DynamoDBQueryInputView) SetKeySchema(description *types.TableDescription) {
 	var previous = inst.selected().name
+	inst.indexes = tableIndexes(description)
+	fillIndexDropDown(inst.indexDropDown, inst.indexes, previous, inst.selectIndex)
+}
 
-	inst.indexes = []queryIndex{{}}
+// tableIndexes are the table, its GSIs and then its LSIs. The table is always
+// first, even when its key schema isn't known.
+func tableIndexes(description *types.TableDescription) []queryIndex {
+	var indexes = []queryIndex{{}}
 	if description != nil {
-		inst.indexes[0] = newQueryIndex("", description.KeySchema)
+		indexes[0] = newQueryIndex("", description.KeySchema)
 		for _, gsi := range description.GlobalSecondaryIndexes {
-			inst.indexes = append(inst.indexes, newQueryIndex(aws.ToString(gsi.IndexName), gsi.KeySchema))
+			indexes = append(indexes, newQueryIndex(aws.ToString(gsi.IndexName), gsi.KeySchema))
 		}
 		for _, lsi := range description.LocalSecondaryIndexes {
-			inst.indexes = append(inst.indexes, newQueryIndex(aws.ToString(lsi.IndexName), lsi.KeySchema))
+			indexes = append(indexes, newQueryIndex(aws.ToString(lsi.IndexName), lsi.KeySchema))
 		}
 	}
+	return indexes
+}
 
+// fillIndexDropDown lists the indexes in the drop down and selects the one
+// named previous, or the table when there is no such index. onSelect is called
+// with the position of each index that is selected. It returns the position of
+// the selected index.
+func fillIndexDropDown(
+	dropDown *core.DropDown, indexes []queryIndex, previous string, onSelect func(int),
+) int {
 	var selectedIdx = 0
-	inst.indexDropDown.SetOptions(nil, nil)
-	for i, index := range inst.indexes {
-		inst.indexDropDown.AddOption(index.label(), func() { inst.selectIndex(i) })
+	dropDown.SetOptions(nil, nil)
+	for i, index := range indexes {
+		dropDown.AddOption(index.label(), func() { onSelect(i) })
 		if len(previous) > 0 && index.name == previous {
 			selectedIdx = i
 		}
 	}
-	inst.indexDropDown.SetCurrentOption(selectedIdx)
+	dropDown.SetCurrentOption(selectedIdx)
+	return selectedIdx
 }
 
 // GetSelectedIndexName is the name of the index to query, empty for the table.
@@ -347,9 +363,11 @@ func (inst *DynamoDBQueryInputView) GenerateQueryExpression() (expression.Expres
 
 	var exprBuilder = expression.NewBuilder()
 
-	var filterCond, _ = inst.filterView.GenerateFilterCondition()
-
-	if filterCond.IsSet() {
+	if !inst.filterView.IsEmpty() {
+		var filterCond, err = inst.filterView.GenerateFilterCondition()
+		if err != nil {
+			return expression.Expression{}, fmt.Errorf("Filter: %w", err)
+		}
 		exprBuilder = exprBuilder.WithFilter(filterCond)
 	}
 
@@ -443,11 +461,14 @@ func NewFilterInputView(appContext *core.AppContext) *FilterInputView {
 		line2View.Clear()
 		var firstRow = []core.View{attrNameInput, attrTypeInput, conditionInput}
 
-		switch condValue {
-		case "exist", "notexist":
+		// Read the same way as when the filter is parsed
+		var cond, _ = DynamoDBConditionFromString(strings.TrimSpace(strings.ToLower(condValue)))
+
+		switch cond {
+		case Exists, NotExists:
 			navigator.UpdateOrderedViews([][]core.View{firstRow}, 0)
 			line2View.AddItem(spacerView, 0, 1, false)
-		case "between":
+		case Between:
 			line2View.
 				AddItem(value1Input, 0, 1, false).
 				AddItem(spacerView, 1, 0, false).
@@ -479,6 +500,19 @@ func (inst *FilterInputView) NavigateWithin(key tcell.Key) bool {
 
 func (inst *FilterInputView) FocusFrom(key tcell.Key) {
 	inst.navigator.FocusFrom(key)
+}
+
+// IsEmpty is true when none of the fields of the filter are filled in, so
+// there is no filter to apply.
+func (inst *FilterInputView) IsEmpty() bool {
+	for _, input := range []*core.InputField{
+		inst.AttributeNameInput, inst.AttributeTypeInput, inst.Condition, inst.Value1, inst.Value2,
+	} {
+		if len(strings.TrimSpace(input.GetText())) > 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func (inst *FilterInputView) isConditionAllowed(attrType DynamoDBDataType, condition DynamoDBCondition) bool {
@@ -626,8 +660,9 @@ type DynamoDBScanInputView struct {
 	projectedAttributesInput *core.InputField
 	projectedAttributes      []string
 	tableName                string
-	indexes                  []string
-	selectedIndex            string
+	indexDropDown            *core.DropDown
+	indexes                  []queryIndex
+	selectedIndex            int
 	navigator                *core.ViewNavigation2D
 }
 
@@ -641,13 +676,17 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 	var separater = tview.NewBox()
 	var doneButton = core.NewButton("Done", appContext.Theme)
 	var cancelButton = core.NewButton("Cancel", appContext.Theme)
+	var indexDropDown = core.NewDropDown(appContext.Theme)
+	indexDropDown.SetLabel("Index ")
 	var projAttrInput = core.NewInputField(appContext.Theme)
 	projAttrInput.
 		SetLabel("Attribute Projection ").
 		SetPlaceholder("id,timestamp,name")
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(projAttrInput, 0, 1, false).
+		AddItem(indexDropDown, 1, 0, false).
+		AddItem(separater, 0, 1, false).
+		AddItem(projAttrInput, 1, 0, false).
 		AddItem(separater, 0, 1, false)
 
 	for _, view := range filterInputViews {
@@ -666,6 +705,7 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
+			{indexDropDown},
 			{projAttrInput},
 			{filterInputViews[0]},
 			{filterInputViews[1]},
@@ -675,7 +715,7 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 		appContext.App,
 	)
 
-	return &DynamoDBScanInputView{
+	var view = &DynamoDBScanInputView{
 		Flex:             wrapper,
 		ScanDoneButton:   doneButton,
 		ScanCancelButton: cancelButton,
@@ -685,34 +725,59 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 		projectedAttributesInput: projAttrInput,
 		projectedAttributes:      nil,
 		tableName:                "",
-		indexes:                  nil,
-		selectedIndex:            "",
+		indexDropDown:            indexDropDown,
 		navigator:                navigator,
 	}
+
+	view.SetKeySchema(nil)
+
+	return view
 }
 
-func (inst *DynamoDBScanInputView) GenerateScanExpression() (expression.Expression, error) {
-	var filterCond, filtErr = inst.filterInputViews[0].GenerateFilterCondition()
-	if filtErr != nil {
-		return expression.Expression{}, filtErr
-	}
+// SetKeySchema lists the table, its GSIs and then its LSIs as the indexes that
+// can be scanned. The selected index is kept if the table still has it.
+func (inst *DynamoDBScanInputView) SetKeySchema(description *types.TableDescription) {
+	var previous = inst.GetSelectedIndexName()
+	inst.indexes = tableIndexes(description)
+	inst.selectedIndex = fillIndexDropDown(inst.indexDropDown, inst.indexes, previous, func(i int) {
+		inst.selectedIndex = i
+	})
+}
 
-	for _, filterView := range inst.filterInputViews[1:] {
+// GetSelectedIndexName is the name of the index to scan, empty for the table.
+func (inst *DynamoDBScanInputView) GetSelectedIndexName() string {
+	if inst.selectedIndex < 0 || inst.selectedIndex >= len(inst.indexes) {
+		return ""
+	}
+	return inst.indexes[inst.selectedIndex].name
+}
+
+// GenerateScanExpression joins the filters that are filled in with AND. A
+// filter left empty is skipped, and one filled in wrongly is an error. With no
+// filters and no projection, the scan reads every attribute of every item.
+func (inst *DynamoDBScanInputView) GenerateScanExpression() (expression.Expression, error) {
+	var filterCond expression.ConditionBuilder
+	for i, filterView := range inst.filterInputViews {
+		if filterView.IsEmpty() {
+			continue
+		}
 		var cond, err = filterView.GenerateFilterCondition()
-		if err == nil {
+		if err != nil {
+			return expression.Expression{}, fmt.Errorf("Filter %d: %w", i+1, err)
+		}
+		if filterCond.IsSet() {
 			filterCond = filterCond.And(cond)
+		} else {
+			filterCond = cond
 		}
 	}
 
 	var exprBuilder = expression.NewBuilder()
+	var hasExpression = false
 
 	if filterCond.IsSet() {
 		exprBuilder = exprBuilder.WithFilter(filterCond)
-	} else {
-		return expression.Expression{}, errors.NewDDBViewError(
-			errors.InvalidFilterCondition,
-			"Filter Condition not set",
-		)
+		hasExpression = true
 	}
 
 	var projectionText = strings.TrimSpace(inst.projectedAttributesInput.GetText())
@@ -723,6 +788,11 @@ func (inst *DynamoDBScanInputView) GenerateScanExpression() (expression.Expressi
 		}
 		var projection = expression.NamesList(names[0], names[1:]...)
 		exprBuilder = exprBuilder.WithProjection(projection)
+		hasExpression = true
+	}
+
+	if !hasExpression {
+		return expression.Expression{}, nil
 	}
 
 	var expr, err = exprBuilder.Build()
@@ -739,10 +809,6 @@ func (inst *DynamoDBScanInputView) SetSelectedTable(tableName string) {
 	inst.tableName = tableName
 }
 
-func (inst *DynamoDBScanInputView) SetTableIndexes(indexes []string) {
-	inst.indexes = indexes
-}
-
 type FloatingDDBScanInputView struct {
 	*tview.Flex
 	Input *DynamoDBScanInputView
@@ -751,7 +817,7 @@ type FloatingDDBScanInputView struct {
 func NewFloatingDDBScanInputView(appContext *core.AppContext) *FloatingDDBScanInputView {
 	var scanView = NewDynamoDBScanInputView(appContext)
 	return &FloatingDDBScanInputView{
-		Flex:  core.FloatingView("Scan", scanView, 70, 10),
+		Flex:  core.FloatingView("Scan", scanView, 70, 13),
 		Input: scanView,
 	}
 }
