@@ -265,8 +265,8 @@ func TestTablesTree__ASelectedRowThatIsCutOffIsShownInFull(t *testing.T) {
 			var x, y, width, height = view.QueryView.TablesView.fullRow.GetRect()
 			for row := y; row < y+height; row++ {
 				for col := x; col < x+width; col++ {
-					var r, _, _, _ = screen.GetContent(col, row)
-					text += string(r)
+					var cell, _, _ = screen.Get(col, row)
+					text += cell
 				}
 			}
 		})

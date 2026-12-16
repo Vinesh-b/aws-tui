@@ -144,10 +144,6 @@ func (inst *TextArea) halfPage() int {
 	return halfPage(height)
 }
 
-func vimKey(key tcell.Key) *tcell.EventKey {
-	return tcell.NewEventKey(key, 0, tcell.ModNone)
-}
-
 // repeatKey passes the key on to tview's editing count times
 func repeatKey(edit func(event *tcell.EventKey), key tcell.Key, mod tcell.ModMask, count int) {
 	for range count {

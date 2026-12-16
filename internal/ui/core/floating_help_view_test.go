@@ -33,8 +33,8 @@ func drawHelp(t *testing.T, focused bool, x int, y int, width int, height int) [
 	for row := range 24 {
 		var text strings.Builder
 		for col := range 80 {
-			var r, _, _, _ = screen.GetContent(col, row)
-			text.WriteRune(r)
+			var cell, _, _ = screen.Get(col, row)
+			text.WriteString(cell)
 		}
 		rows = append(rows, text.String())
 	}

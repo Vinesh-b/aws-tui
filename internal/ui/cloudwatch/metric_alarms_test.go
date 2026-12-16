@@ -223,9 +223,10 @@ func TestMetricsHomeView__ChartShowsTheAlarmOfTheMetric(t *testing.T) {
 	uitest.PressKey(t, appCtx.App, tcell.KeyEnter)
 
 	uitest.AwaitScreenText(t, appCtx.App, screen, "orders-slow-alarm ≥ 2.0k")
-	if got := api.AlarmRequests(); !slices.Equal(got, []string{"orders-duration"}) {
-		t.Errorf("alarm requests = %q, want one for orders-duration", got)
-	}
+	// A second request would come once the selection has settled
+	uitest.Consistently(t, appCtx.App, 2*core.SelectionLoadDelay, func() bool {
+		return slices.Equal(api.AlarmRequests(), []string{"orders-duration"})
+	}, "the alarms of orders-duration are requested once")
 }
 
 func TestMetricsDetailsView__FailingAlarmsAreReported(t *testing.T) {

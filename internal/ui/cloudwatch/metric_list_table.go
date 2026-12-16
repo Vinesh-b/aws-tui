@@ -72,8 +72,8 @@ func (inst *MetricListTable) populateMetricsTable(data []types.Metric) {
 		})
 	}
 
+	// This selects the first row. Selecting it again would load its alarms twice.
 	inst.SetData(tableData, data, 0)
-	inst.Select(1, 0)
 }
 
 // SetNamespace shows the metrics of a namespace, which are already known from
