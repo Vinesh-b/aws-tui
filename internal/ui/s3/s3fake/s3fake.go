@@ -13,6 +13,7 @@ import (
 
 	"aws-tui/internal/awsapi"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3control"
@@ -35,6 +36,8 @@ type Api struct {
 	contentCalls int
 	downloads    []Download
 	downloadErr  error
+	deletes      []Delete
+	deleteErr    error
 	uploads      []awsapi.UploadInput
 	uploadErr    error
 	// existing are the "<bucket>/<key>" that are only replaced when asked to
@@ -56,6 +59,9 @@ type Api struct {
 // Download is one DownloadFile call.
 type Download struct{ Bucket, Key, FileName string }
 
+// Delete is one DeleteObject call.
+type Delete struct{ Bucket, Key string }
+
 type Option func(*Api)
 
 func WithBuckets(buckets []types.Bucket) Option { return func(f *Api) { f.buckets = buckets } }
@@ -70,6 +76,8 @@ func WithContentErr(err error) Option           { return func(f *Api) { f.conten
 func WithAccessPoints(points []s3controlTypes.AccessPoint) Option {
 	return func(f *Api) { f.accessPoints = points }
 }
+
+func WithDeleteErr(err error) Option { return func(f *Api) { f.deleteErr = err } }
 
 func WithUploadErr(err error) Option { return func(f *Api) { f.uploadErr = err } }
 
@@ -183,6 +191,27 @@ func (f *Api) Downloads() []Download {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	return slices.Clone(f.downloads)
+}
+
+// DeleteObject records the call, and takes the object off what is listed.
+func (f *Api) DeleteObject(ctx context.Context, bucketName string, objectKey string) error {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.deletes = append(f.deletes, Delete{bucketName, objectKey})
+	if f.deleteErr != nil {
+		return f.deleteErr
+	}
+	f.objects = slices.DeleteFunc(slices.Clone(f.objects), func(object types.Object) bool {
+		return aws.ToString(object.Key) == objectKey
+	})
+	return nil
+}
+
+// Deletes are the DeleteObject calls so far.
+func (f *Api) Deletes() []Delete {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.deletes)
 }
 
 // UploadFile records the call. It reads no file.

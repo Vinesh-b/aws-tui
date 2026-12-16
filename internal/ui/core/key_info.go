@@ -87,8 +87,8 @@ var generalKeyBindingInfos = []KeyBindingInfo{
 	{Name: "tableQuery", Group: "Tables", Description: "Query the table, or the marked log groups with Insights"},
 	{Name: "sort", Group: "Tables", Description: "Sort by the selected column, then the other way, then as loaded"},
 	{Name: "timeRange", Group: "Tables", Description: "Show the next time range of the events of a log stream, or of the X-Ray traces"},
-	{Name: "removeItem", Group: "Tables", Description: "Unmark a log group, or delete a saved query or DynamoDB item"},
-	{Name: "removeItemSequence", Group: "Tables", Description: "Unmark a log group, or delete a saved query or DynamoDB item"},
+	{Name: "removeItem", Group: "Tables", Description: "Unmark a log group, or delete a saved query, DynamoDB item or S3 object"},
+	{Name: "removeItemSequence", Group: "Tables", Description: "Unmark a log group, or delete a saved query, DynamoDB item or S3 object"},
 
 	{Name: "toggleRawView", Group: "Details", Description: "Switch between the details and the API response as JSON"},
 	{Name: "openLinkSequence", Group: "Details", Description: "Open the resource the value links to"},

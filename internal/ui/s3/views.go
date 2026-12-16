@@ -76,6 +76,7 @@ func NewS3bucketsDetailsView(
 	bucketObjectsTable.InfoMessageCallback = func(text string, a ...any) {
 		serviceView.DisplayMessage(core.InfoPrompt, text, a...)
 	}
+	bucketObjectsTable.ConfirmCallback = serviceView.Confirm
 	bucketObjectDetailsTable.ErrorMessageCallback = errorHandler
 	objectPreview.ErrorMessageCallback = errorHandler
 	uploadView.ErrorMessageCallback = errorHandler

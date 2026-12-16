@@ -116,7 +116,7 @@ func helpText() string {
 			{core.FormatRune(keys.Filter), "Show only the events of the log stream that match a filter pattern, which is searched for on the server"},
 			{core.FormatRune(keys.Sort), "Sort by the selected column, then the other way, then as loaded"},
 			{core.FormatRune(keys.Mark), "Mark the log group to query with Insights"},
-			{either(core.FormatRune(keys.RemoveItem), keys.RemoveItemSequence), "Unmark the log group, or delete the saved query or DynamoDB item"},
+			{either(core.FormatRune(keys.RemoveItem), keys.RemoveItemSequence), "Unmark the log group, or delete the saved query, DynamoDB item or S3 object"},
 		}},
 		{"Details", [][2]string{
 			{core.FormatRune(keys.TextCopy), "Copy the value of the selected row"},

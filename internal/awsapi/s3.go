@@ -26,6 +26,9 @@ type S3BucketsApi interface {
 	DownloadFile(ctx context.Context, bucketName string, objectKey string, fileName string) error
 	// UploadFile sends a local file to an object until the context ends
 	UploadFile(ctx context.Context, input UploadInput) error
+	// DeleteObject deletes an object. A bucket with versioning keeps its versions
+	// and hides them behind a delete marker.
+	DeleteObject(ctx context.Context, bucketName string, objectKey string) error
 	GetObjectContent(ctx context.Context, bucketName string, objectKey string, maxBytes int64) ([]byte, error)
 	GetBucketPolicy(ctx context.Context, bucketArn string, force bool) (string, error)
 	GetBucketTags(
@@ -218,6 +221,21 @@ func (inst *s3BucketsApi) GetObjectContent(
 	}
 
 	return content, nil
+}
+
+func (inst *s3BucketsApi) DeleteObject(ctx context.Context, bucketName string, objectKey string) error {
+	if err := requireArg("bucket name", bucketName); err != nil {
+		return err
+	}
+	if err := requireArg("object key", objectKey); err != nil {
+		return err
+	}
+
+	var _, err = inst.clients.s3.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(bucketName),
+		Key:    aws.String(objectKey),
+	})
+	return inst.logErr(err)
 }
 
 func (inst *s3BucketsApi) GetBucketPolicy(ctx context.Context, bucketArn string, force bool) (string, error) {

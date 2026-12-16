@@ -23,15 +23,21 @@ type BucketObjectsTable struct {
 	*core.SelectableTable[types.Object]
 	ErrorMessageCallback func(text string, a ...any)
 	InfoMessageCallback  func(text string, a ...any)
-	downloadDir          string
-	onUpload             func()
-	onFolderChanged      func(bucket string, dir string)
-	selectedObject       types.Object
-	selectedBucket       string
-	selectedDir          string
-	data                 []types.Object
-	dirs                 []types.CommonPrefix
-	serviceCtx           *core.ServiceContext[awsapi.S3BucketsApi]
+	// ConfirmCallback asks before the action is done
+	ConfirmCallback func(title string, message string, confirmLabel string, action func())
+
+	downloadDir     string
+	onUpload        func()
+	onFolderChanged func(bucket string, dir string)
+	selectedObject  types.Object
+	selectedBucket  string
+	// listedBucket is the bucket of the objects in data. It is not the selected
+	// one while that is loading, or if it failed to load.
+	listedBucket string
+	selectedDir  string
+	data         []types.Object
+	dirs         []types.CommonPrefix
+	serviceCtx   *core.ServiceContext[awsapi.S3BucketsApi]
 }
 
 func NewBucketObjectsTable(
@@ -49,6 +55,7 @@ func NewBucketObjectsTable(
 		).SetFilterColumns(0).SetPinnedFunc(isParentDirRow),
 		ErrorMessageCallback: func(text string, a ...any) {},
 		InfoMessageCallback:  func(text string, a ...any) {},
+		ConfirmCallback:      func(title string, message string, confirmLabel string, action func()) {},
 		downloadDir:          ".",
 		onUpload:             func() {},
 		onFolderChanged:      func(string, string) {},
@@ -62,6 +69,9 @@ func NewBucketObjectsTable(
 
 	view.HelpView.View.AddRune(core.APP_KEY_BINDINGS.Download, "Download the selected object to the current directory")
 	view.HelpView.View.AddRune(core.APP_KEY_BINDINGS.Upload, "Upload a file to the folder shown")
+	view.HelpView.View.AddItem(core.FormatSequenceOr(
+		core.APP_KEY_BINDINGS.RemoveItemSequence, core.FormatRune(core.APP_KEY_BINDINGS.RemoveItem),
+	), "Delete the selected object", nil)
 	view.populateS3ObjectsTable(nil, nil)
 	view.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey { return event })
 	view.SetSelectionChangedFunc(func(row, column int) {})
@@ -146,6 +156,7 @@ func (inst *BucketObjectsTable) RefreshObjects(force bool) {
 
 	dataLoader.AsyncUpdateView(inst.Box, func() {
 		if !loadFailed {
+			inst.listedBucket = bucket
 			if !force {
 				inst.dirs = append(inst.dirs, commonPrefixes...)
 				inst.data = append(inst.data, objects...)
@@ -194,6 +205,9 @@ func (inst *BucketObjectsTable) SetInputCapture(capture func(event *tcell.EventK
 			return nil
 		case core.APP_KEY_BINDINGS.Upload:
 			inst.onUpload()
+			return nil
+		case core.APP_KEY_BINDINGS.RemoveItem:
+			inst.DeleteSelected()
 			return nil
 		}
 		return capture(event)
@@ -265,4 +279,63 @@ func (inst *BucketObjectsTable) DownloadSelected() {
 		}
 		inst.InfoMessageCallback("Downloaded %s to %s", key, target)
 	}()
+}
+
+// DeleteSelected deletes the selected object once that is confirmed. Folders
+// are refused, as that would delete everything in them.
+func (inst *BucketObjectsTable) DeleteSelected() {
+	// Kept, so the list changing underneath can't change what is deleted
+	var bucket, key = inst.listedBucket, inst.GetSelectedPrefix()
+	if bucket == "" || key == "" || strings.HasSuffix(key, "/") {
+		inst.ErrorMessageCallback("Select an object to delete, folders can't be deleted")
+		return
+	}
+
+	var message = fmt.Sprintf(
+		"Delete s3://%s/%s?\n\nThis can't be undone, unless the bucket is versioned.", bucket, key,
+	)
+	inst.ConfirmCallback("Delete Object", message, "Delete", func() { inst.deleteObject(bucket, key) })
+}
+
+// deleteObject deletes the object without blocking the UI, then takes it off
+// the list
+func (inst *BucketObjectsTable) deleteObject(bucket string, key string) {
+	go func() {
+		var err = inst.serviceCtx.Api.DeleteObject(inst.serviceCtx.Ctx, bucket, key)
+
+		inst.serviceCtx.App.QueueUpdateDraw(func() {
+			if err != nil {
+				inst.ErrorMessageCallback("%s", err.Error())
+				return
+			}
+			inst.removeObject(bucket, key)
+		})
+	}()
+}
+
+// removeObject takes the object off the list. The objects are not listed again,
+// as that would lose the pages that were loaded and the place of the cursor.
+func (inst *BucketObjectsTable) removeObject(bucket string, key string) {
+	var idx = slices.IndexFunc(inst.data, func(object types.Object) bool {
+		return aws.ToString(object.Key) == key
+	})
+	if bucket != inst.listedBucket || idx < 0 {
+		return
+	}
+
+	var row, column = inst.GetTable().GetSelection()
+	var selected = inst.GetSelectedPrefix()
+	inst.data = slices.Delete(slices.Clone(inst.data), idx, idx+1)
+	inst.populateS3ObjectsTable(inst.data, inst.dirs)
+
+	// The cursor stays on what it was on, or goes to what took the place of the
+	// deleted object
+	var rows = inst.GetTable().GetRowCount()
+	for i := 1; i < rows && selected != key; i++ {
+		if aws.ToString(inst.GetPrivateData(i, 0).Key) == selected {
+			row = i
+			break
+		}
+	}
+	inst.Select(min(row, rows-1), column)
 }
