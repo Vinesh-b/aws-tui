@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -2044,6 +2045,23 @@ func TestDynamoDBPagesSayWhetherThereAreMore(t *testing.T) {
 			if page.HasMore != want {
 				t.Errorf("%s: page %d has more = %v, want %v", name, i+1, page.HasMore, want)
 			}
+		}
+	}
+}
+
+func TestDynamoDBQueryReadsInTheOrderAsked(t *testing.T) {
+	for _, descending := range []bool{false, true} {
+		var fake = useFakeAws(t, func(int, *http.Request, string) *http.Response { return jsonResponse(`{}`) })
+
+		var _, err = NewDynamoDBApi(fake.clients, testLogger()).QueryTable(
+			context.Background(), "users", expression.Expression{}, DynamoDBReadOptions{Descending: descending}, true,
+		)
+
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if body, want := fake.requestBody(0), fmt.Sprintf(`"ScanIndexForward":%v`, !descending); !strings.Contains(body, want) {
+			t.Errorf("request %s does not contain %s", body, want)
 		}
 	}
 }

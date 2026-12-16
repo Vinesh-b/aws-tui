@@ -39,6 +39,15 @@ func selectChoice(dropDown *choiceDropDown, code string) {
 	}
 }
 
+// setFormFilter fills in the filter of the form at the position, adding those
+// before it that aren't there yet
+func setFormFilter(form *DynamoDBSearchInputView, position int, fields filterFields) {
+	for len(form.filters) <= position {
+		form.filters = append(form.filters, form.newFilter())
+	}
+	setFilterFields(form.filters[position], fields)
+}
+
 func newTableDescription(name string, keySchema ...types.KeySchemaElement) *types.TableDescription {
 	return &types.TableDescription{TableName: aws.String(name), KeySchema: keySchema}
 }

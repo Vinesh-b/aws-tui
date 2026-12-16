@@ -13,7 +13,6 @@ import (
 	"aws-tui/internal/ui/uitest"
 
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
-	"github.com/gdamore/tcell/v2"
 )
 
 func TestTablesTable__RefreshLoadsTableNamesFromApi(t *testing.T) {
@@ -93,10 +92,10 @@ func TestGenericTable__QueryRunsAgainstSelectedGsi(t *testing.T) {
 	// it to finish before starting the next one.
 	uitest.OnUI(t, serviceCtx.App, func() {
 		api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
-		var input = table.queryInputView
+		var input = table.searchInputView
 		input.indexDropDown.SetCurrentOption(1)
 		input.pkInput.SetText("a@b.c")
-		input.RunButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
+		table.RunSearch()
 	})
 	uitest.Eventually(t, serviceCtx.App, rowsAre(3))
 
@@ -217,9 +216,9 @@ func TestGenericTable__ScanRunsAgainstSelectedIndex(t *testing.T) {
 
 	uitest.OnUI(t, serviceCtx.App, func() {
 		api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
-		var input = table.scanInputView
+		var input = table.searchInputView
 		input.indexDropDown.SetCurrentOption(2)
-		input.RunButton.InputHandler()(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), nil)
+		table.RunSearch()
 	})
 	uitest.Eventually(t, serviceCtx.App, rowsAre(3))
 

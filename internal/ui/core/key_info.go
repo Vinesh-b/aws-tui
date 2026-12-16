@@ -110,7 +110,7 @@ var serviceKeyBindingInfosCloudWatch = []KeyBindingInfo{
 }
 
 var serviceKeyBindingInfosDynamoDB = []KeyBindingInfo{
-	{Name: "tableScan", Group: "Tables", Description: "Scan the DynamoDB table"},
+	{Name: "tableScan", Group: "Tables", Description: "Search the DynamoDB table by filters only, with a scan"},
 }
 
 var serviceKeyBindingInfosS3 = []KeyBindingInfo{

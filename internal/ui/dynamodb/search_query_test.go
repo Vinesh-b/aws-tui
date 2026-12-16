@@ -16,20 +16,20 @@ type queryFields struct {
 	filter             filterFields
 }
 
-func newQueryView(fields queryFields) *DynamoDBQueryInputView {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func newQueryView(fields queryFields) *DynamoDBSearchInputView {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	view.SetKeySchema(newTableDescription("users", hashKey("id"), rangeKey("ts")))
 	view.pkInput.SetText(fields.pk)
 	view.skInput.SetText(fields.sk)
 	selectChoice(view.skComparator, fields.comparator)
-	setFilterFields(view.filterView, fields.filter)
+	setFormFilter(view, 0, fields.filter)
 	return view
 }
 
-func TestQueryInputView__PartitionKeyOnly(t *testing.T) {
+func TestSearchInputView__QueryPartitionKeyOnly(t *testing.T) {
 	var view = newQueryView(queryFields{pk: "user-1"})
 
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -42,7 +42,7 @@ func TestQueryInputView__PartitionKeyOnly(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__SortKeyComparators(t *testing.T) {
+func TestSearchInputView__QuerySortKeyComparators(t *testing.T) {
 	var tests = []struct {
 		comparator string
 		want       string
@@ -59,7 +59,7 @@ func TestQueryInputView__SortKeyComparators(t *testing.T) {
 		t.Run(tt.comparator, func(t *testing.T) {
 			var view = newQueryView(queryFields{pk: "user-1", sk: "2024", comparator: tt.comparator})
 
-			var expr, err = view.GenerateQueryExpression()
+			var expr, err = view.GenerateExpression()
 
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -71,7 +71,7 @@ func TestQueryInputView__SortKeyComparators(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__SortKeyIgnoredWhenIncomplete(t *testing.T) {
+func TestSearchInputView__QuerySortKeyIgnoredWhenIncomplete(t *testing.T) {
 	var tests = []struct {
 		name   string
 		fields queryFields
@@ -81,7 +81,7 @@ func TestQueryInputView__SortKeyIgnoredWhenIncomplete(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var expr, err = newQueryView(tt.fields).GenerateQueryExpression()
+			var expr, err = newQueryView(tt.fields).GenerateExpression()
 
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
@@ -93,22 +93,32 @@ func TestQueryInputView__SortKeyIgnoredWhenIncomplete(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__Errors(t *testing.T) {
+func TestSearchInputView__QueryErrors(t *testing.T) {
 	var tests = []struct {
 		name    string
 		fields  queryFields
 		wantErr string
 	}{
 		{
-			"missing partition key",
-			queryFields{pk: "  "},
-			"MISSING_REQUIRED_INPUT: Partition Key value not provided",
+			"sort key without partition key",
+			queryFields{pk: "  ", sk: "2024"},
+			"MISSING_REQUIRED_INPUT: A value for the sort key ts needs one for the key id too",
+		},
+		{
+			"between with one value",
+			queryFields{pk: "u1", sk: "2024", comparator: "between"},
+			"MISSING_REQUIRED_INPUT: The sort key ts needs two values for between",
+		},
+		{
+			"filter on a key",
+			queryFields{pk: "u1", filter: filterFields{"ts", "string", "eq", "x", ""}},
+			"Filter 1: INVALID_FILTER_CONDITION: ts is a key of the query, which can't be filtered on",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var _, err = newQueryView(tt.fields).GenerateQueryExpression()
+			var _, err = newQueryView(tt.fields).GenerateExpression()
 
 			if err == nil || err.Error() != tt.wantErr {
 				t.Errorf("error = %v, want %q", err, tt.wantErr)
@@ -117,13 +127,13 @@ func TestQueryInputView__Errors(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__AppliesFilterWhenValid(t *testing.T) {
+func TestSearchInputView__QueryAppliesFilterWhenValid(t *testing.T) {
 	var view = newQueryView(queryFields{
 		pk:     "user-1",
 		filter: filterFields{"age", "number", "gt", "18", ""},
 	})
 
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -136,21 +146,21 @@ func TestQueryInputView__AppliesFilterWhenValid(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__InvalidFilterIsAnError(t *testing.T) {
+func TestSearchInputView__QueryInvalidFilterIsAnError(t *testing.T) {
 	var view = newQueryView(queryFields{
 		pk:     "user-1",
 		filter: filterFields{"age", "number", "gt", "not-a-number", ""},
 	})
 
-	var _, err = view.GenerateQueryExpression()
+	var _, err = view.GenerateExpression()
 
-	if err == nil || !strings.HasPrefix(err.Error(), "Filter: INVALID_OPTION: Value 1 conversion failed") {
+	if err == nil || !strings.HasPrefix(err.Error(), "Filter 1: INVALID_OPTION: Value 1 conversion failed") {
 		t.Errorf("error = %v, want the value of the filter to be invalid", err)
 	}
 }
 
-func TestQueryInputView__EmptyFilterIsSkipped(t *testing.T) {
-	var expr, err = newQueryView(queryFields{pk: "user-1"}).GenerateQueryExpression()
+func TestSearchInputView__QueryEmptyFilterIsSkipped(t *testing.T) {
+	var expr, err = newQueryView(queryFields{pk: "user-1"}).GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -177,7 +187,7 @@ func newDescriptionWithGsi() *types.TableDescription {
 	return description
 }
 
-func dropDownOptions(view *DynamoDBQueryInputView) []string {
+func dropDownOptions(view *DynamoDBSearchInputView) []string {
 	var options []string
 	for _, index := range view.indexes {
 		options = append(options, index.label())
@@ -185,8 +195,8 @@ func dropDownOptions(view *DynamoDBQueryInputView) []string {
 	return options
 }
 
-func TestQueryInputView__ListsTableAndGsis(t *testing.T) {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func TestSearchInputView__QueryListsTableAndGsis(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 
 	view.SetKeySchema(newDescriptionWithGsi())
 
@@ -199,12 +209,12 @@ func TestQueryInputView__ListsTableAndGsis(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__GsiKeysAreUsedInKeyCondition(t *testing.T) {
+func TestSearchInputView__QueryGsiKeysAreUsedInKeyCondition(t *testing.T) {
 	var view = newQueryView(queryFields{pk: "dev", sk: "2024", comparator: "gte"})
 	view.SetKeySchema(newDescriptionWithGsi())
 
 	view.indexDropDown.SetCurrentOption(2)
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -219,17 +229,17 @@ func TestQueryInputView__GsiKeysAreUsedInKeyCondition(t *testing.T) {
 	if !slices.Contains(names, "team") || !slices.Contains(names, "joined") {
 		t.Errorf("names = %v, want team and joined", names)
 	}
-	if got := view.pkInput.GetLabel(); got != "PK (team) " {
-		t.Errorf("pk label = %q, want %q", got, "PK (team) ")
+	if got := strings.Fields(view.pkInput.GetLabel()); !slices.Equal(got, []string{"Key", "team", "="}) {
+		t.Errorf("pk label = %q, want the key team", got)
 	}
 }
 
-func TestQueryInputView__GsiWithoutSortKeyIgnoresSortKeyInput(t *testing.T) {
+func TestSearchInputView__QueryGsiWithoutSortKeyIgnoresSortKeyInput(t *testing.T) {
 	var view = newQueryView(queryFields{pk: "a@b.c", sk: "2024", comparator: "eq"})
 	view.SetKeySchema(newDescriptionWithGsi())
 
 	view.indexDropDown.SetCurrentOption(1)
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -239,8 +249,8 @@ func TestQueryInputView__GsiWithoutSortKeyIgnoresSortKeyInput(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__SelectedGsiIsKeptWhenSchemaReloads(t *testing.T) {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func TestSearchInputView__QuerySelectedGsiIsKeptWhenSchemaReloads(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	view.SetKeySchema(newDescriptionWithGsi())
 	view.indexDropDown.SetCurrentOption(1)
 
@@ -251,8 +261,8 @@ func TestQueryInputView__SelectedGsiIsKeptWhenSchemaReloads(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__MissingGsiFallsBackToTable(t *testing.T) {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func TestSearchInputView__QueryMissingGsiFallsBackToTable(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	view.SetKeySchema(newDescriptionWithGsi())
 	view.indexDropDown.SetCurrentOption(1)
 
@@ -261,24 +271,24 @@ func TestQueryInputView__MissingGsiFallsBackToTable(t *testing.T) {
 	if got := view.GetSelectedIndexName(); got != "" {
 		t.Errorf("selected index = %q, want the table", got)
 	}
-	if got := view.pkInput.GetLabel(); got != "PK (orderId) " {
-		t.Errorf("pk label = %q, want %q", got, "PK (orderId) ")
+	if got := strings.Fields(view.pkInput.GetLabel()); !slices.Equal(got, []string{"Key", "orderId", "="}) {
+		t.Errorf("pk label = %q, want the key orderId", got)
 	}
 }
 
-func TestQueryInputView__UnknownKeySchemaIsAnError(t *testing.T) {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func TestSearchInputView__QueryUnknownKeySchemaIsAnError(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	view.pkInput.SetText("u1")
 
-	var _, err = view.GenerateQueryExpression()
+	var _, err = view.GenerateExpression()
 
 	if err == nil || err.Error() != "MISSING_REQUIRED_INPUT: Partition Key name not known" {
 		t.Errorf("error = %v", err)
 	}
 }
 
-func TestQueryInputView__ListsLsisAfterGsis(t *testing.T) {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func TestSearchInputView__QueryListsLsisAfterGsis(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	var description = newDescriptionWithGsi()
 	description.LocalSecondaryIndexes = []types.LocalSecondaryIndexDescription{
 		{IndexName: aws.String("byScore"), KeySchema: []types.KeySchemaElement{hashKey("id"), rangeKey("score")}},
@@ -292,7 +302,7 @@ func TestQueryInputView__ListsLsisAfterGsis(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__LsiSortKeyIsUsedInKeyCondition(t *testing.T) {
+func TestSearchInputView__QueryLsiSortKeyIsUsedInKeyCondition(t *testing.T) {
 	var view = newQueryView(queryFields{pk: "user-1", sk: "90", comparator: "gt"})
 	var description = newTableDescription("users", hashKey("id"), rangeKey("ts"))
 	description.LocalSecondaryIndexes = []types.LocalSecondaryIndexDescription{
@@ -301,7 +311,7 @@ func TestQueryInputView__LsiSortKeyIsUsedInKeyCondition(t *testing.T) {
 	view.SetKeySchema(description)
 
 	view.indexDropDown.SetCurrentOption(1)
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -313,12 +323,12 @@ func TestQueryInputView__LsiSortKeyIsUsedInKeyCondition(t *testing.T) {
 	if !slices.Contains(names, "id") || !slices.Contains(names, "score") || slices.Contains(names, "ts") {
 		t.Errorf("names = %v, want id and score only", names)
 	}
-	if got := view.skComparator.GetLabel(); got != "SK (score) " {
-		t.Errorf("sk label = %q, want %q", got, "SK (score) ")
+	if got := strings.Fields(view.skComparator.GetLabel()); !slices.Equal(got, []string{"Sort", "key", "score"}) {
+		t.Errorf("sk label = %q, want the sort key score", got)
 	}
 }
 
-func TestQueryInputView__Summary(t *testing.T) {
+func TestSearchInputView__QuerySummary(t *testing.T) {
 	var tests = []struct {
 		name   string
 		fields queryFields
@@ -341,8 +351,8 @@ func TestQueryInputView__Summary(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__SummaryNamesTheIndex(t *testing.T) {
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
+func TestSearchInputView__QuerySummaryNamesTheIndex(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	view.SetKeySchema(newDescriptionWithGsi())
 	view.indexDropDown.SetCurrentOption(2)
 	view.pkInput.SetText("dev")

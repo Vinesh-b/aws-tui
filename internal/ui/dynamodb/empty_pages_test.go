@@ -8,8 +8,6 @@ import (
 	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/dynamodb/dynamodbfake"
 	"aws-tui/internal/ui/uitest"
-
-	"github.com/rivo/tview"
 )
 
 const noMatchesYet = "no matches yet, j reads on"
@@ -47,36 +45,5 @@ func TestItemsTable__MovingDownReadsNothingOnceAllPagesAreRead(t *testing.T) {
 	})
 	if got := f.title(t); strings.Contains(got, noMatchesYet) {
 		t.Errorf("title = %q, want no hint", got)
-	}
-}
-
-func TestSearchForms__FitInAShortTerminal(t *testing.T) {
-	var f = newSearchTabsFixture(t)
-
-	for _, name := range []string{DdbTabNameQuery, DdbTabNameScan} {
-		uitest.OnUI(t, f.app, func() {
-			f.page.TabView.SwitchToTab(name)
-			var screen = newDrawnScreen(t, f.page, 100, 27)
-			defer screen.Fini()
-
-			var form *tview.Flex
-			var last *tview.Flex
-			var run *core.Button
-			if name == DdbTabNameQuery {
-				var view = f.page.ItemsTable.queryInputView
-				form, last, run = view.Flex, view.filterView.Flex, view.RunButton
-			} else {
-				var view = f.page.ItemsTable.scanInputView
-				form, last, run = view.Flex, view.filterInputViews[2].Flex, view.RunButton
-			}
-
-			var _, top, _, height = form.GetInnerRect()
-			for part, box := range map[string]tview.Primitive{"last filter": last, "run button": run} {
-				var _, y, width, rows = box.GetRect()
-				if y < top || y+rows > top+height || width < 1 || rows < 1 {
-					t.Errorf("%s: the %s is at line %d, want it within %d to %d", name, part, y, top, top+height-1)
-				}
-			}
-		})
 	}
 }

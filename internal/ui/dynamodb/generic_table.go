@@ -10,6 +10,7 @@ import (
 	"aws-tui/internal/ui/core"
 	"aws-tui/internal/utils"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
@@ -78,9 +79,8 @@ type DynamoDBGenericTable struct {
 	ErrorMessageCallback func(text string, a ...any)
 	data                 []map[string]any
 	tableDescription     *types.TableDescription
-	scanInputView        *DynamoDBScanInputView
-	queryInputView       *DynamoDBQueryInputView
-	// showSearchForm opens the form of the operation, to change the search
+	searchInputView      *DynamoDBSearchInputView
+	// showSearchForm opens the search form to enter the operation
 	showSearchForm func(op DDBTableOp)
 	selectedTable  string
 	pkQueryString  string
@@ -117,8 +117,7 @@ func NewDynamoDBGenericTable(
 ) *DynamoDBGenericTable {
 	var selectableTable = core.NewSelectableTable[map[string]any]("Results", nil, serviceContext.AppContext)
 
-	var queryView = NewDynamoDBQueryInputView(serviceContext.AppContext)
-	var scanView = NewDynamoDBScanInputView(serviceContext.AppContext)
+	var searchView = NewDynamoDBSearchInputView(serviceContext.AppContext)
 
 	var deleteView = core.NewFloatingConfirmView(serviceContext.AppContext, "Delete Item", "Delete")
 	// Removing the item from the table deletes it, after it is confirmed
@@ -132,8 +131,7 @@ func NewDynamoDBGenericTable(
 		ErrorMessageCallback: func(text string, a ...any) {},
 		data:                 []map[string]any{},
 		attributeIdxMap:      map[string]int{},
-		scanInputView:        scanView,
-		queryInputView:       queryView,
+		searchInputView:      searchView,
 		showSearchForm:       func(DDBTableOp) {},
 		selectedTable:        "",
 		pkQueryString:        "",
@@ -165,8 +163,7 @@ func NewDynamoDBGenericTable(
 		return event
 	})
 
-	queryView.RunButton.SetSelectedFunc(table.RunQuery)
-	scanView.RunButton.SetSelectedFunc(table.RunScan)
+	searchView.SetGuessTypeFunc(table.attributeType)
 	table.captureSearchKeys()
 
 	deleteView.Input.SetOnShowFunc(table.prepareDeleteItem)
@@ -186,8 +183,8 @@ func NewDynamoDBGenericTable(
 		AddItem(deleteKeys, "Delete the selected item", nil).
 		AddItem("f", "Jump to next search result", nil).
 		AddItem("F", "Jump to previous search result", nil).
-		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableQuery), "Open the query tab", nil).
-		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableScan), "Open the scan tab", nil).
+		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableQuery), "Search by the key, with a query", nil).
+		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableScan), "Search by filters only, with a scan", nil).
 		AddItem(core.FormatRune(clearSearchKey), "Clear the search and scan the whole table", nil).
 		AddItem(core.FormatRune(copyItemKey), "Copy the selected item as JSON", nil).
 		AddItem(core.FormatRune(copyTypedItemKey), "Copy the selected item as DynamoDB JSON", nil).
@@ -196,7 +193,7 @@ func NewDynamoDBGenericTable(
 	return table
 }
 
-// captureSearchKeys opens the query and scan forms, and clears the search.
+// captureSearchKeys opens the search form for a query or a scan, and clears the search.
 // They are taken before the table, which ignores keys while it is empty, as
 // that is when a search most needs changing. Not while an overlay such as the
 // search is shown, where they are typed text.
@@ -233,51 +230,60 @@ func (inst *DynamoDBGenericTable) canReadOn() bool {
 	return len(inst.data) == 0 && inst.morePages
 }
 
-// SetShowSearchFormFunc sets how the form of a query or scan is opened
+// SetShowSearchFormFunc sets how the form is opened for a query or scan
 func (inst *DynamoDBGenericTable) SetShowSearchFormFunc(show func(op DDBTableOp)) {
 	inst.showSearchForm = show
 }
 
-// RunQuery runs the query of the query form and moves to its results
-func (inst *DynamoDBGenericTable) RunQuery() {
-	var expr, err = inst.queryInputView.GenerateQueryExpression()
+// RunSearch runs the query or scan of the search form and moves to its results
+func (inst *DynamoDBGenericTable) RunSearch() {
+	var expr, err = inst.searchInputView.GenerateExpression()
 	if err != nil {
 		inst.serviceCtx.Logger.Println(err.Error())
 		inst.ErrorMessageCallback("%s", err.Error())
 		return
 	}
-	var options, optionsErr = inst.queryInputView.ReadOptions()
+	var options, optionsErr = inst.searchInputView.ReadOptions()
 	if optionsErr != nil {
 		inst.ErrorMessageCallback("%s", optionsErr.Error())
 		return
 	}
 	inst.searchOptions = options
-	inst.searchSummary = inst.queryInputView.Summary()
-	inst.ExecuteSearch(DDBTableQuery, expr, true)
+	inst.searchSummary = inst.searchInputView.Summary()
+	inst.ExecuteSearch(inst.searchInputView.Operation(), expr, true)
 	inst.serviceCtx.App.SetFocus(inst)
 }
 
-// RunScan runs the scan of the scan form and moves to its results
-func (inst *DynamoDBGenericTable) RunScan() {
-	var expr, err = inst.scanInputView.GenerateScanExpression()
-	if err != nil {
-		inst.serviceCtx.Logger.Println(err.Error())
-		inst.ErrorMessageCallback("%s", err.Error())
-		return
+// attributeType is the type filters name the attribute by, from the keys of
+// the table and the items shown. It isn't known for types filters can't
+// compare, such as lists.
+func (inst *DynamoDBGenericTable) attributeType(name string) (string, bool) {
+	if inst.tableDescription != nil {
+		for _, definition := range inst.tableDescription.AttributeDefinitions {
+			if aws.ToString(definition.AttributeName) == name && definition.AttributeType != types.ScalarAttributeTypeB {
+				return keyTypeName(definition.AttributeType), true
+			}
+		}
 	}
-	var options, optionsErr = inst.scanInputView.ReadOptions()
-	if optionsErr != nil {
-		inst.ErrorMessageCallback("%s", optionsErr.Error())
-		return
+	for _, item := range inst.data {
+		switch item[name].(type) {
+		case nil:
+			// Another item can have a value for it
+			continue
+		case string:
+			return "string", true
+		case float64:
+			return "number", true
+		case bool:
+			return "bool", true
+		}
+		return "", false
 	}
-	inst.searchOptions = options
-	inst.searchSummary = inst.scanInputView.Summary()
-	inst.ExecuteSearch(DDBTableScan, expr, true)
-	inst.serviceCtx.App.SetFocus(inst)
+	return "", false
 }
 
 // ClearSearch scans the whole table, in place of the last query or scan. The
-// forms keep what was entered, to change it and run it again.
+// form keeps what was entered, to change it and run it again.
 func (inst *DynamoDBGenericTable) ClearSearch() {
 	inst.searchOptions = awsapi.DynamoDBReadOptions{}
 	inst.searchSummary = ""
@@ -323,8 +329,7 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 		}
 	}
 	inst.table.SetFixed(1, fixedCols)
-	inst.queryInputView.SetKeySchema(inst.tableDescription)
-	inst.scanInputView.SetKeySchema(inst.tableDescription)
+	inst.searchInputView.SetKeySchema(inst.tableDescription)
 
 	// New attributes go after the columns already shown, in order of name, so
 	// the columns stay in the same place between loads
@@ -491,8 +496,6 @@ func (inst *DynamoDBGenericTable) GetSelectedItem() (map[string]any, bool) {
 }
 
 func (inst *DynamoDBGenericTable) SetSelectedTable(tableName string) {
-	inst.queryInputView.SetSelectedTable(tableName)
-	inst.scanInputView.SetSelectedTable(tableName)
 	inst.selectedTable = tableName
 }
 

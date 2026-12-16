@@ -14,8 +14,7 @@ const (
 	DdbTabNameDetails DdbTabName = "Details"
 	DdbTabNameMessage DdbTabName = "Message"
 	DdbTabNameAddItem DdbTabName = "Add Item"
-	DdbTabNameQuery   DdbTabName = "Query"
-	DdbTabNameScan    DdbTabName = "Scan"
+	DdbTabNameSearch  DdbTabName = "Search"
 )
 
 type DynamoDBDetailsPageView struct {
@@ -100,12 +99,10 @@ func NewDynamoDBItemsPageView(
 	var tabView = core.NewTabViewHorizontal(serviceCtx.AppContext).
 		AddAndSwitchToTab(DdbTabNameMessage, messageView, 0, 1, true).
 		AddTab(DdbTabNameAddItem, addItemView, 0, 1, true).
-		AddTab(DdbTabNameQuery, itemsTable.queryInputView, 0, 1, true).
-		AddTab(DdbTabNameScan, itemsTable.scanInputView, 0, 1, true)
+		AddTab(DdbTabNameSearch, itemsTable.searchInputView, 0, 1, true)
 
 	// The run key runs the search wherever the focus is in its form
-	tabView.GetTab(DdbTabNameQuery).SetRunFunc(itemsTable.RunQuery)
-	tabView.GetTab(DdbTabNameScan).SetRunFunc(itemsTable.RunScan)
+	tabView.GetTab(DdbTabNameSearch).SetRunFunc(itemsTable.RunSearch)
 
 	const tabViewSize = 3
 	const itemsTableSize = 7
@@ -159,14 +156,16 @@ func (inst *DynamoDBItemsPageView) LoadTableItems(tableName string) {
 	inst.ItemsTable.ClearSearch()
 }
 
-// ShowSearchForm switches to the tab of the form of the operation and moves
-// into it
+// ShowSearchForm switches to the search tab and moves into its form: to the key
+// for a query, and to the filters for a scan
 func (inst *DynamoDBItemsPageView) ShowSearchForm(op DDBTableOp) {
-	var tabName = DdbTabNameScan
+	var form = inst.ItemsTable.searchInputView
 	if op == DDBTableQuery {
-		tabName = DdbTabNameQuery
+		form.EnterKey()
+	} else {
+		form.EnterFilters()
 	}
-	inst.TabView.SwitchToTab(tabName)
+	inst.TabView.SwitchToTab(DdbTabNameSearch)
 	inst.TabView.FocusFrom(0)
 }
 

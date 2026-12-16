@@ -133,7 +133,7 @@ func TestItemsTable__FailedPageIsNotCounted(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__ReadsEventuallyConsistentByDefault(t *testing.T) {
+func TestSearchInputView__QueryReadsEventuallyConsistentByDefault(t *testing.T) {
 	var view = newQueryView(queryFields{pk: "u1"})
 
 	var options, err = view.ReadOptions()
@@ -146,7 +146,7 @@ func TestQueryInputView__ReadsEventuallyConsistentByDefault(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__ReadsTheTableStronglyConsistent(t *testing.T) {
+func TestSearchInputView__QueryReadsTheTableStronglyConsistent(t *testing.T) {
 	var view = newQueryView(queryFields{pk: "u1"})
 	selectChoice(view.readDropDown, "strong")
 
@@ -168,7 +168,7 @@ func newDescriptionWithIndexes() *types.TableDescription {
 	return description
 }
 
-func TestScanInputView__StrongConsistencyIsOnlyForTheTableAndLsis(t *testing.T) {
+func TestSearchInputView__ScanStrongConsistencyIsOnlyForTheTableAndLsis(t *testing.T) {
 	var tests = []struct {
 		index   int
 		name    string
@@ -203,10 +203,10 @@ func TestScanInputView__StrongConsistencyIsOnlyForTheTableAndLsis(t *testing.T) 
 func TestItemsPage__RunsTheQueryStronglyConsistent(t *testing.T) {
 	var f = newSearchTabsFixture(t, map[string]any{"id": "u1"})
 	uitest.OnUI(t, f.app, func() {
-		var form = f.page.ItemsTable.queryInputView
+		var form = f.page.ItemsTable.searchInputView
 		form.pkInput.SetText("u1")
 		selectChoice(form.readDropDown, "strong")
-		f.page.ItemsTable.RunQuery()
+		f.page.ItemsTable.RunSearch()
 	})
 
 	uitest.Eventually(t, f.app, func() bool { return len(f.api.Queries()) == 1 }, "the query is made")
@@ -223,10 +223,10 @@ func TestItemsPage__StrongReadOfAGsiIsNotRun(t *testing.T) {
 	var callback, received = uitest.CaptureErrors()
 	uitest.OnUI(t, f.app, func() {
 		f.page.ItemsTable.ErrorMessageCallback = callback
-		var form = f.page.ItemsTable.scanInputView
+		var form = f.page.ItemsTable.searchInputView
 		form.indexDropDown.SetCurrentOption(1)
 		selectChoice(form.readDropDown, "strong")
-		f.page.ItemsTable.RunScan()
+		f.page.ItemsTable.RunSearch()
 	})
 
 	if got := uitest.AwaitError(t, received); !strings.Contains(got, "can't be read with strong consistency") {

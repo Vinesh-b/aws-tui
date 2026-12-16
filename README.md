@@ -71,12 +71,14 @@ Going back and forward works like the history of a browser, and also across serv
 | `gx` | Open the resource of the selected cell, if it is an ARN of a resource a page can show | `openLinkSequence` |
 | `o` | Sort by the selected column, then the other way, then as loaded. Columns of numbers are sorted as numbers, empty cells are last. | `sort` |
 | `q` | Query the table, such as a DynamoDB table, or the marked log groups with Insights | `tableQuery` |
-| `s` | Scan the DynamoDB table | `tableScan` |
+| `s` | Search the DynamoDB table by filters only, with a scan | `tableScan` |
 | `u` | Upload a file to the S3 folder shown, in the Upload tab. `Tab` completes the path of the file. An object that is already there is only replaced once it is confirmed. | `upload` |
 | `m` | Mark a log group to query with Insights, on the Groups page or in the Groups tab of the Insights page, which lists the marked ones first | `mark` |
 | `x`, `dd` | Unmark a log group, or delete a saved query, a DynamoDB item or an S3 object. Queries, DynamoDB items and S3 objects are only deleted once it is confirmed. | `removeItem`, `removeItemSequence` |
 
 Tables that load their rows a page at a time, such as log events or S3 objects, load the next page when the cursor moves down from the last row (with `j`, Down, PgDn, `Ctrl+D` or `G`). The cursor stays where it was, so moving down again goes on into the new rows. When a filtered DynamoDB search has no matches in what it has read so far, moving down in the empty results reads on.
+
+The Search tab of a DynamoDB table makes a query when there is a value for the partition key and a scan when there is none, which its border names. `q` opens it at the key, and `s` at the filters with the keys cleared. Filling in the last filter adds another. The type of a filter is the one the attribute has in the items shown, until another is chosen.
 
 ### Details
 

@@ -5,21 +5,20 @@ import (
 	"strings"
 	"testing"
 
-	"aws-tui/internal/ui/core"
 	"aws-tui/internal/ui/uitest"
 )
 
-func newScanView(projection string, filters ...filterFields) *DynamoDBScanInputView {
-	var view = NewDynamoDBScanInputView(uitest.NewAppContext())
+func newScanView(projection string, filters ...filterFields) *DynamoDBSearchInputView {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 	view.projectedAttributesInput.SetText(projection)
 	for i, fields := range filters {
-		setFilterFields(view.filterInputViews[i], fields)
+		setFormFilter(view, i, fields)
 	}
 	return view
 }
 
-func TestScanInputView__NoFiltersScansEverything(t *testing.T) {
-	var expr, err = newScanView("").GenerateScanExpression()
+func TestSearchInputView__ScanNoFiltersScansEverything(t *testing.T) {
+	var expr, err = newScanView("").GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -29,8 +28,8 @@ func TestScanInputView__NoFiltersScansEverything(t *testing.T) {
 	}
 }
 
-func TestScanInputView__ProjectionWithoutFilters(t *testing.T) {
-	var expr, err = newScanView("id,name").GenerateScanExpression()
+func TestSearchInputView__ScanProjectionWithoutFilters(t *testing.T) {
+	var expr, err = newScanView("id,name").GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -43,13 +42,13 @@ func TestScanInputView__ProjectionWithoutFilters(t *testing.T) {
 	}
 }
 
-func TestScanInputView__EmptyFiltersAreSkipped(t *testing.T) {
+func TestSearchInputView__ScanEmptyFiltersAreSkipped(t *testing.T) {
 	var view = newScanView("",
 		filterFields{},
 		filterFields{"age", "number", "gt", "18", ""},
 	)
 
-	var expr, err = view.GenerateScanExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -59,10 +58,10 @@ func TestScanInputView__EmptyFiltersAreSkipped(t *testing.T) {
 	}
 }
 
-func TestScanInputView__SingleFilter(t *testing.T) {
+func TestSearchInputView__ScanSingleFilter(t *testing.T) {
 	var view = newScanView("", filterFields{"age", "number", "between", "1", "5"})
 
-	var expr, err = view.GenerateScanExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -75,13 +74,13 @@ func TestScanInputView__SingleFilter(t *testing.T) {
 	}
 }
 
-func TestScanInputView__CombinesValidFiltersWithAnd(t *testing.T) {
+func TestSearchInputView__ScanCombinesValidFiltersWithAnd(t *testing.T) {
 	var view = newScanView("",
 		filterFields{"age", "number", "gt", "18", ""},
 		filterFields{"name", "string", "exists", "", ""},
 	)
 
-	var expr, err = view.GenerateScanExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -91,21 +90,21 @@ func TestScanInputView__CombinesValidFiltersWithAnd(t *testing.T) {
 	}
 }
 
-func TestScanInputView__InvalidFilterIsAnError(t *testing.T) {
+func TestSearchInputView__ScanInvalidFilterIsAnError(t *testing.T) {
 	var view = newScanView("",
 		filterFields{"age", "number", "gt", "18", ""},
 		filterFields{"name", "number", "eq", "x", ""},
 	)
 
-	var _, err = view.GenerateScanExpression()
+	var _, err = view.GenerateExpression()
 
 	if err == nil || !strings.HasPrefix(err.Error(), "Filter 2: INVALID_OPTION: Value 1 conversion failed") {
 		t.Errorf("error = %v, want the value of filter 2 to be invalid", err)
 	}
 }
 
-func TestScanInputView__ListsTableAndIndexes(t *testing.T) {
-	var view = NewDynamoDBScanInputView(uitest.NewAppContext())
+func TestSearchInputView__ScanListsTableAndIndexes(t *testing.T) {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
 
 	view.SetKeySchema(newDescriptionWithGsi())
 
@@ -131,10 +130,10 @@ func TestScanInputView__ListsTableAndIndexes(t *testing.T) {
 	}
 }
 
-func TestScanInputView__ProjectsListedAttributes(t *testing.T) {
+func TestSearchInputView__ScanProjectsListedAttributes(t *testing.T) {
 	var view = newScanView("id,name", filterFields{"age", "number", "gt", "18", ""})
 
-	var expr, err = view.GenerateScanExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -147,38 +146,10 @@ func TestScanInputView__ProjectsListedAttributes(t *testing.T) {
 	}
 }
 
-func TestScanInputView__NavigatesIntoAndOutOfTheFilters(t *testing.T) {
-	var view = NewDynamoDBScanInputView(uitest.NewAppContext())
-	var first, second = view.filterInputViews[0], view.filterInputViews[1]
-	var app = view.appCtx.App
-
-	app.SetFocus(view.projectedAttributesInput)
-	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusDown)
-	if app.GetFocus() != first.AttributeNameInput {
-		t.Fatalf("Expected focus on the attribute of the first filter")
-	}
-
-	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusRight)
-	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusRight)
-	if app.GetFocus() != first.ConditionDropDown {
-		t.Fatalf("Expected focus on the condition of the first filter")
-	}
-
-	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusRight)
-	if app.GetFocus() != first.Value1 {
-		t.Fatalf("Expected focus on the value of the first filter")
-	}
-
-	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusDown)
-	if app.GetFocus() != second.AttributeNameInput {
-		t.Fatalf("Expected focus on the attribute of the second filter")
-	}
-}
-
-func TestScanInputView__Summary(t *testing.T) {
+func TestSearchInputView__ScanSummary(t *testing.T) {
 	var tests = []struct {
 		name string
-		view *DynamoDBScanInputView
+		view *DynamoDBSearchInputView
 		want string
 	}{
 		{"nothing", newScanView(""), "Scan"},

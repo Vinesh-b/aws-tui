@@ -58,6 +58,9 @@ type DynamoDBReadOptions struct {
 	// ConsistentRead reads the latest writes, for twice the capacity. Global
 	// secondary indexes can't be read so.
 	ConsistentRead bool
+	// Descending reads a query from the last sort key to the first. A scan has
+	// no order.
+	Descending bool
 }
 
 // DynamoDBPage is a page of the items of a scan or query
@@ -216,6 +219,7 @@ func (inst *dynamoDBApi) QueryTable(
 			ExpressionAttributeNames:  queryExpression.Names(),
 			ExpressionAttributeValues: queryExpression.Values(),
 			KeyConditionExpression:    queryExpression.KeyCondition(),
+			ScanIndexForward:          aws.Bool(!options.Descending),
 			ProjectionExpression:      queryExpression.Projection(),
 			IndexName:                 optionalIndex(options.IndexName),
 			ConsistentRead:            aws.Bool(options.ConsistentRead),

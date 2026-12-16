@@ -9,29 +9,33 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 )
 
-// newTypedQueryView is a query on a table with the key id and the sort key ts,
-// of the types
-func newTypedQueryView(
-	pkType types.ScalarAttributeType, skType types.ScalarAttributeType, pk string, sk string,
-) *DynamoDBQueryInputView {
+// newTypedDescription is a table with the key id and the sort key ts, of the
+// types
+func newTypedDescription(pkType types.ScalarAttributeType, skType types.ScalarAttributeType) *types.TableDescription {
 	var description = newTableDescription("users", hashKey("id"), rangeKey("ts"))
 	description.AttributeDefinitions = []types.AttributeDefinition{
 		{AttributeName: aws.String("id"), AttributeType: pkType},
 		{AttributeName: aws.String("ts"), AttributeType: skType},
 	}
-	var view = NewDynamoDBQueryInputView(uitest.NewAppContext())
-	view.SetKeySchema(description)
+	return description
+}
+
+func newTypedQueryView(
+	pkType types.ScalarAttributeType, skType types.ScalarAttributeType, pk string, sk string,
+) *DynamoDBSearchInputView {
+	var view = NewDynamoDBSearchInputView(uitest.NewAppContext())
+	view.SetKeySchema(newTypedDescription(pkType, skType))
 	view.pkInput.SetText(pk)
 	view.skInput.SetText(sk)
 	return view
 }
 
-func TestQueryInputView__KeysAreSentAsTheirType(t *testing.T) {
+func TestSearchInputView__QueryKeysAreSentAsTheirType(t *testing.T) {
 	// More digits than a float64 holds
 	const longNumber = "12345678901234567890"
 	var view = newTypedQueryView(types.ScalarAttributeTypeN, types.ScalarAttributeTypeB, longNumber, "aGk=")
 
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -44,10 +48,10 @@ func TestQueryInputView__KeysAreSentAsTheirType(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__StringKeyOfDigitsStaysAString(t *testing.T) {
+func TestSearchInputView__QueryStringKeyOfDigitsStaysAString(t *testing.T) {
 	var view = newTypedQueryView(types.ScalarAttributeTypeS, types.ScalarAttributeTypeS, "42", "")
 
-	var expr, err = view.GenerateQueryExpression()
+	var expr, err = view.GenerateExpression()
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -57,11 +61,11 @@ func TestQueryInputView__StringKeyOfDigitsStaysAString(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__KeyOfTheWrongTypeIsAnError(t *testing.T) {
+func TestSearchInputView__QueryKeyOfTheWrongTypeIsAnError(t *testing.T) {
 	const number, binary = types.ScalarAttributeTypeN, types.ScalarAttributeTypeB
 	var tests = []struct {
 		name   string
-		view   *DynamoDBQueryInputView
+		view   *DynamoDBSearchInputView
 		wanted string
 	}{
 		{"text", newTypedQueryView(number, number, "u1", ""), `INVALID_OPTION: The key id is a number, which "u1" is not`},
@@ -72,7 +76,7 @@ func TestQueryInputView__KeyOfTheWrongTypeIsAnError(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var _, err = tt.view.GenerateQueryExpression()
+			var _, err = tt.view.GenerateExpression()
 			if err == nil || err.Error() != tt.wanted {
 				t.Errorf("error = %v, want %q", err, tt.wanted)
 			}
@@ -80,7 +84,7 @@ func TestQueryInputView__KeyOfTheWrongTypeIsAnError(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__OnlyStringSortKeysOfferBeginsWith(t *testing.T) {
+func TestSearchInputView__QueryOnlyStringSortKeysOfferBeginsWith(t *testing.T) {
 	var tests = []struct {
 		skType types.ScalarAttributeType
 		want   bool
@@ -99,7 +103,7 @@ func TestQueryInputView__OnlyStringSortKeysOfferBeginsWith(t *testing.T) {
 	}
 }
 
-func TestQueryInputView__SummaryDoesNotQuoteNumbers(t *testing.T) {
+func TestSearchInputView__QuerySummaryDoesNotQuoteNumbers(t *testing.T) {
 	var view = newTypedQueryView(types.ScalarAttributeTypeN, types.ScalarAttributeTypeS, "42", "a")
 
 	if got, want := view.Summary(), `Query: id = 42 and ts = "a"`; got != want {

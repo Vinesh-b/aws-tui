@@ -77,38 +77,28 @@ func (f *searchTabsFixture) title(t *testing.T) string {
 	return title
 }
 
-func TestItemsPage__SearchFormsAreTabs(t *testing.T) {
-	var f = newSearchTabsFixture(t, map[string]any{"id": "u1"})
-
-	for _, name := range []string{DdbTabNameQuery, DdbTabNameScan} {
-		if f.page.TabView.GetTab(name) == nil {
-			t.Errorf("expected a %q tab", name)
-		}
-	}
-}
-
-func TestItemsPage__QueryKeyOpensTheQueryTabAtThePartitionKey(t *testing.T) {
+func TestItemsPage__QueryKeyOpensTheSearchTabAtThePartitionKey(t *testing.T) {
 	var f = newSearchTabsFixture(t, map[string]any{"id": "u1"})
 
 	f.pressRune(t, core.APP_KEY_BINDINGS.TableQuery)
 
-	if got := f.currentTab(t); got != DdbTabNameQuery {
-		t.Errorf("tab = %q, want %q", got, DdbTabNameQuery)
+	if got := f.currentTab(t); got != DdbTabNameSearch {
+		t.Errorf("tab = %q, want %q", got, DdbTabNameSearch)
 	}
-	if f.focused(t) != f.page.ItemsTable.queryInputView.pkInput {
+	if f.focused(t) != f.page.ItemsTable.searchInputView.pkInput {
 		t.Error("expected the focus on the partition key")
 	}
 }
 
-func TestItemsPage__ScanKeyOpensTheScanTabWhenThereAreNoItems(t *testing.T) {
+func TestItemsPage__ScanKeyOpensTheFiltersWhenThereAreNoItems(t *testing.T) {
 	var f = newSearchTabsFixture(t)
 
 	f.pressRune(t, core.APP_KEY_BINDINGS.TableScan)
 
-	if got := f.currentTab(t); got != DdbTabNameScan {
-		t.Errorf("tab = %q, want %q", got, DdbTabNameScan)
+	if got := f.currentTab(t); got != DdbTabNameSearch {
+		t.Errorf("tab = %q, want %q", got, DdbTabNameSearch)
 	}
-	if f.focused(t) != f.page.ItemsTable.scanInputView.filterInputViews[0].AttributeNameInput {
+	if f.focused(t) != f.page.ItemsTable.searchInputView.filters[0].AttributeNameInput {
 		t.Error("expected the focus on the attribute of the first filter")
 	}
 }
@@ -132,7 +122,7 @@ func TestItemsPage__RunKeyRunsTheQueryAndShowsItInTheTitle(t *testing.T) {
 	var f = newSearchTabsFixture(t, map[string]any{"id": "u1"})
 	f.pressRune(t, core.APP_KEY_BINDINGS.TableQuery)
 	uitest.OnUI(t, f.app, func() {
-		var form = f.page.ItemsTable.queryInputView
+		var form = f.page.ItemsTable.searchInputView
 		form.indexDropDown.SetCurrentOption(1)
 		form.pkInput.SetText("a@b.c")
 		f.api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
@@ -155,11 +145,11 @@ func TestItemsPage__RunKeyRunsTheQueryAndShowsItInTheTitle(t *testing.T) {
 func TestItemsPage__ClearKeyScansTheWholeTable(t *testing.T) {
 	var f = newSearchTabsFixture(t, map[string]any{"id": "u1"})
 	uitest.OnUI(t, f.app, func() {
-		var form = f.page.ItemsTable.scanInputView
+		var form = f.page.ItemsTable.searchInputView
 		form.indexDropDown.SetCurrentOption(2)
-		setFilterFields(form.filterInputViews[0], filterFields{"age", "number", "gt", "18", ""})
+		setFormFilter(form, 0, filterFields{"age", "number", "gt", "18", ""})
 		f.api.SetItems([]map[string]any{{"id": "u1"}, {"id": "u2"}})
-		f.page.ItemsTable.RunScan()
+		f.page.ItemsTable.RunSearch()
 	})
 	uitest.Eventually(t, f.app, func() bool { return f.page.ItemsTable.GetTable().GetRowCount() == 3 }, "the scan results show")
 	if want := "users · Scan byTeam: age > 18"; !strings.Contains(f.title(t), want) {

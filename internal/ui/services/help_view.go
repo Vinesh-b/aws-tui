@@ -110,7 +110,7 @@ func helpText() string {
 			{core.FormatRune(keys.TextCopy), "Copy the text of the cell"},
 			{keys.OpenLinkSequence, "Open the resource of the selected ARN"},
 			{core.FormatRune(keys.TableQuery), "Query the table, such as DynamoDB, the marked log groups or the logs of a trace"},
-			{core.FormatRune(keys.TableScan), "Scan the DynamoDB table"},
+			{core.FormatRune(keys.TableScan), "Search the DynamoDB table by filters only, with a scan"},
 			{core.FormatRune(keys.Follow), "Follow the log stream as new events arrive, or stop following it"},
 			{core.FormatRune(keys.TimeRange), "Show the next time range: of the log events, from all time to the last 7 days, or of the X-Ray traces, from the last 5 minutes to 6 hours"},
 			{core.FormatRune(keys.Filter), "Show only the events of the log stream that match a filter pattern, which is searched for on the server"},
