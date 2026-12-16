@@ -4,12 +4,14 @@ import (
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/errors"
 	"aws-tui/internal/ui/core"
+	"encoding/base64"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/attributevalue"
 	"github.com/aws/aws-sdk-go-v2/feature/dynamodb/expression"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/gdamore/tcell/v2"
@@ -118,18 +120,34 @@ type queryIndex struct {
 	name   string
 	pkName string
 	skName string
+	// pkType and skType are the types of the keys, empty when not known
+	pkType types.ScalarAttributeType
+	skType types.ScalarAttributeType
 	// global is set for a GSI, which can't be read with strong consistency
 	global bool
 }
 
-func newQueryIndex(name string, keySchema []types.KeySchemaElement) queryIndex {
+func newQueryIndex(
+	name string, keySchema []types.KeySchemaElement, definitions []types.AttributeDefinition,
+) queryIndex {
+	var typeOf = func(attrName *string) types.ScalarAttributeType {
+		for _, definition := range definitions {
+			if aws.ToString(definition.AttributeName) == aws.ToString(attrName) {
+				return definition.AttributeType
+			}
+		}
+		return ""
+	}
+
 	var index = queryIndex{name: name}
 	for _, attr := range keySchema {
 		switch attr.KeyType {
 		case types.KeyTypeHash:
 			index.pkName = aws.ToString(attr.AttributeName)
+			index.pkType = typeOf(attr.AttributeName)
 		case types.KeyTypeRange:
 			index.skName = aws.ToString(attr.AttributeName)
+			index.skType = typeOf(attr.AttributeName)
 		}
 	}
 	return index
@@ -190,6 +208,53 @@ var sortKeyChoices = []choice{
 	{"begins", "begins with"},
 }
 
+// sortKeyChoicesFor are the comparisons for a sort key of the type. Only a
+// string can be compared by what it begins with.
+func sortKeyChoicesFor(keyType types.ScalarAttributeType) []choice {
+	if keyType == types.ScalarAttributeTypeN || keyType == types.ScalarAttributeTypeB {
+		return slices.DeleteFunc(slices.Clone(sortKeyChoices), func(option choice) bool {
+			return option.code == "begins"
+		})
+	}
+	return sortKeyChoices
+}
+
+// parseKeyValue is the text as a value of the type of the key, as DynamoDB
+// refuses a value of another type. Binary is entered as base64. A key whose
+// type isn't known is taken as a string.
+func parseKeyValue(name string, text string, keyType types.ScalarAttributeType) (any, error) {
+	switch keyType {
+	case types.ScalarAttributeTypeN:
+		// Go also reads hex, NaN and infinity, which DynamoDB doesn't have
+		var _, err = strconv.ParseFloat(text, 64)
+		if err != nil || strings.ContainsAny(text, "xXnN_") {
+			return nil, errors.NewDDBViewError(
+				errors.InvalidOption, fmt.Sprintf("The key %s is a number, which %q is not", name, text),
+			)
+		}
+		// Sent as it is entered, as a float64 can't hold all of its digits
+		return attributevalue.Number(text), nil
+	case types.ScalarAttributeTypeB:
+		var data, err = base64.StdEncoding.DecodeString(text)
+		if err != nil {
+			return nil, errors.NewDDBViewError(
+				errors.InvalidOption, fmt.Sprintf("The key %s is binary, so enter it as base64", name),
+			)
+		}
+		return data, nil
+	}
+	return text, nil
+}
+
+// keySummary is the value of a key as a summary shows it, quoted unless it is
+// a number
+func keySummary(text string, keyType types.ScalarAttributeType) string {
+	if keyType == types.ScalarAttributeTypeN {
+		return text
+	}
+	return strconv.Quote(text)
+}
+
 // readChoices are how consistent a scan or query reads
 var readChoices = []choice{
 	{"eventual", "eventually consistent"},
@@ -236,12 +301,17 @@ func searchName(operation string, index queryIndex, read *choiceDropDown) string
 	return name
 }
 
-// indexRow puts the index and how it is read side by side
-func indexRow(indexDropDown *core.DropDown, read *choiceDropDown) *tview.Flex {
+// runButtonWidth leaves a space on each side of the label
+const runButtonWidth = 5
+
+// indexRow puts the index, how it is read and the run button side by side
+func indexRow(indexDropDown *core.DropDown, read *choiceDropDown, run *core.Button) *tview.Flex {
 	return tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(indexDropDown, 0, 1, true).
 		AddItem(tview.NewBox(), 1, 0, false).
-		AddItem(read, tview.TaggedStringWidth(read.GetLabel())+readFieldWidth, 0, true)
+		AddItem(read, tview.TaggedStringWidth(read.GetLabel())+readFieldWidth, 0, true).
+		AddItem(tview.NewBox(), 1, 0, false).
+		AddItem(run, runButtonWidth, 0, true)
 }
 
 // conditionChoicesFor are the conditions a filter can use on the type
@@ -352,21 +422,19 @@ func NewDynamoDBQueryInputView(appContext *core.AppContext) *DynamoDBQueryInputV
 		AddItem(skInput, 0, 1, true)
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(indexRow(indexDropDown, readDropDown), 1, 0, true).
+		AddItem(indexRow(indexDropDown, readDropDown, runButton), 1, 0, true).
 		AddItem(pkInput, 1, 0, true).
 		AddItem(skRow, 1, 0, true).
-		AddItem(filterInputView, 2, 0, true).
-		AddItem(runButton, 1, 0, true).
+		AddItem(filterInputView, 1, 0, true).
 		AddItem(tview.NewBox(), 0, 1, false)
 	wrapper.SetBorder(true).SetTitle("Query").SetTitleAlign(tview.AlignLeft)
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
-			{indexDropDown, readDropDown},
+			{indexDropDown, readDropDown, runButton},
 			{pkInput},
 			{skComparator, skInput},
 			{filterInputView},
-			{runButton},
 		},
 		appContext.App,
 	)
@@ -408,6 +476,7 @@ func (inst *DynamoDBQueryInputView) selectIndex(idx int) {
 	inst.pkInput.SetLabel(keyLabel("PK", index.pkName))
 	var skLabel = keyLabel("SK", index.skName)
 	inst.skComparator.SetLabel(skLabel)
+	inst.skComparator.SetChoices(sortKeyChoicesFor(index.skType), inst.skComparator.Selected())
 	// The label is part of the drop down, so its width changes with the key
 	inst.skRow.ResizeItem(inst.skComparator, tview.TaggedStringWidth(skLabel)+sortKeyFieldWidth, 0)
 }
@@ -432,14 +501,14 @@ func (inst *DynamoDBQueryInputView) SetKeySchema(description *types.TableDescrip
 func tableIndexes(description *types.TableDescription) []queryIndex {
 	var indexes = []queryIndex{{}}
 	if description != nil {
-		indexes[0] = newQueryIndex("", description.KeySchema)
+		indexes[0] = newQueryIndex("", description.KeySchema, description.AttributeDefinitions)
 		for _, gsi := range description.GlobalSecondaryIndexes {
-			var index = newQueryIndex(aws.ToString(gsi.IndexName), gsi.KeySchema)
+			var index = newQueryIndex(aws.ToString(gsi.IndexName), gsi.KeySchema, description.AttributeDefinitions)
 			index.global = true
 			indexes = append(indexes, index)
 		}
 		for _, lsi := range description.LocalSecondaryIndexes {
-			indexes = append(indexes, newQueryIndex(aws.ToString(lsi.IndexName), lsi.KeySchema))
+			indexes = append(indexes, newQueryIndex(aws.ToString(lsi.IndexName), lsi.KeySchema, description.AttributeDefinitions))
 		}
 	}
 	return indexes
@@ -474,30 +543,35 @@ func (inst *DynamoDBQueryInputView) ReadOptions() (awsapi.DynamoDBReadOptions, e
 	return readOptions(inst.selected(), inst.readDropDown)
 }
 
-// sortKeyCondition is the condition on the sort key, which is not set when
-// there is no value for it or the index has no sort key
-func (inst *DynamoDBQueryInputView) sortKeyCondition() (expression.KeyConditionBuilder, bool) {
+// hasSortKey is true when the index has a sort key and there is a value for it
+func (inst *DynamoDBQueryInputView) hasSortKey() bool {
+	return len(strings.TrimSpace(inst.skInput.GetText())) > 0 && len(inst.selected().skName) > 0
+}
+
+// sortKeyCondition is the condition on the sort key, for when hasSortKey
+func (inst *DynamoDBQueryInputView) sortKeyCondition() (expression.KeyConditionBuilder, error) {
 	var sk = strings.TrimSpace(inst.skInput.GetText())
 	var index = inst.selected()
-	if len(sk) == 0 || len(index.skName) == 0 {
-		return expression.KeyConditionBuilder{}, false
+	var parsed, err = parseKeyValue(index.skName, sk, index.skType)
+	if err != nil {
+		return expression.KeyConditionBuilder{}, err
 	}
 
 	var key = expression.Key(index.skName)
-	var value = expression.Value(sk)
+	var value = expression.Value(parsed)
 	switch inst.skComparator.Selected() {
 	case "lt":
-		return key.LessThan(value), true
+		return key.LessThan(value), nil
 	case "lte":
-		return key.LessThanEqual(value), true
+		return key.LessThanEqual(value), nil
 	case "gt":
-		return key.GreaterThan(value), true
+		return key.GreaterThan(value), nil
 	case "gte":
-		return key.GreaterThanEqual(value), true
+		return key.GreaterThanEqual(value), nil
 	case "begins":
-		return key.BeginsWith(sk), true
+		return key.BeginsWith(sk), nil
 	default:
-		return key.Equal(value), true
+		return key.Equal(value), nil
 	}
 }
 
@@ -519,10 +593,18 @@ func (inst *DynamoDBQueryInputView) GenerateQueryExpression() (expression.Expres
 		)
 	}
 
+	var pkValue, pkErr = parseKeyValue(index.pkName, pk, index.pkType)
+	if pkErr != nil {
+		return expression.Expression{}, pkErr
+	}
 	var keyCond = expression.
-		Key(index.pkName).Equal(expression.Value(pk))
+		Key(index.pkName).Equal(expression.Value(pkValue))
 
-	if skCond, ok := inst.sortKeyCondition(); ok {
+	if inst.hasSortKey() {
+		var skCond, err = inst.sortKeyCondition()
+		if err != nil {
+			return expression.Expression{}, err
+		}
 		keyCond = keyCond.And(skCond)
 	}
 
@@ -552,10 +634,10 @@ func (inst *DynamoDBQueryInputView) Summary() string {
 	var index = inst.selected()
 	var summary = searchName("Query", index, inst.readDropDown)
 
-	summary += fmt.Sprintf(": %s = %q", index.pkName, strings.TrimSpace(inst.pkInput.GetText()))
-	if _, ok := inst.sortKeyCondition(); ok {
-		summary += fmt.Sprintf(" and %s %s %q",
-			index.skName, inst.skComparator.SelectedLabel(), strings.TrimSpace(inst.skInput.GetText()),
+	summary += fmt.Sprintf(": %s = %s", index.pkName, keySummary(strings.TrimSpace(inst.pkInput.GetText()), index.pkType))
+	if inst.hasSortKey() {
+		summary += fmt.Sprintf(" and %s %s %s",
+			index.skName, inst.skComparator.SelectedLabel(), keySummary(strings.TrimSpace(inst.skInput.GetText()), index.skType),
 		)
 	}
 
@@ -585,7 +667,7 @@ type FilterInput struct {
 	Value2        any
 }
 
-// FilterInputView is a condition on one attribute. Its type sets which
+// FilterInputView is a condition on one attribute, on one line. Its type sets which
 // conditions can be chosen, and the condition how many values are asked for.
 type FilterInputView struct {
 	*tview.Flex
@@ -595,6 +677,7 @@ type FilterInputView struct {
 	Value1             *core.InputField
 	Value2             *core.InputField
 
+	// valuesLine is the part of the line with the values
 	valuesLine *tview.Flex
 	spacer     *tview.Box
 	navigator  *core.ViewNavigation2D
@@ -608,22 +691,20 @@ func NewFilterInputView(appContext *core.AppContext) *FilterInputView {
 	var value1Input = core.NewInputField(appContext.Theme)
 	var value2Input = core.NewInputField(appContext.Theme)
 
-	attrNameInput.SetLabel("Attribute ")
+	attrNameInput.SetLabel("Filter ")
 	value1Input.SetLabel("Value ")
-	value2Input.SetLabel("Value ")
+	value2Input.SetLabel("and ")
 
 	var spacerView = tview.NewBox()
 	var valuesLine = tview.NewFlex().SetDirection(tview.FlexColumn)
-	var line1View = tview.NewFlex().SetDirection(tview.FlexColumn).
+	var wrapper = tview.NewFlex().SetDirection(tview.FlexColumn).
 		AddItem(attrNameInput, 0, 1, true).
 		AddItem(spacerView, 1, 0, false).
 		AddItem(typeDropDown, 11, 0, true).
 		AddItem(spacerView, 1, 0, false).
-		AddItem(conditionDropDown, 21, 0, true)
-
-	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(line1View, 1, 0, true).
-		AddItem(valuesLine, 1, 0, true)
+		AddItem(conditionDropDown, 21, 0, true).
+		AddItem(spacerView, 1, 0, false).
+		AddItem(valuesLine, 0, 1, true)
 
 	var view = &FilterInputView{
 		Flex:               wrapper,
@@ -658,26 +739,28 @@ func (inst *FilterInputView) listConditions() {
 
 // showValueInputs shows as many value inputs as the selected condition takes
 func (inst *FilterInputView) showValueInputs() {
-	var firstRow = []core.View{inst.AttributeNameInput, inst.TypeDropDown, inst.ConditionDropDown}
-	var rows [][]core.View
+	var row = []core.View{inst.AttributeNameInput, inst.TypeDropDown, inst.ConditionDropDown}
+	// Two values get twice the room of one
+	var proportion = 1
 
 	inst.valuesLine.Clear()
 	var cond, _ = DynamoDBConditionFromString(inst.ConditionDropDown.Selected())
 	switch cond {
 	case Exists, NotExists:
-		rows = [][]core.View{firstRow}
 		inst.valuesLine.AddItem(inst.spacer, 0, 1, false)
 	case Between:
 		inst.valuesLine.
 			AddItem(inst.Value1, 0, 1, false).
 			AddItem(inst.spacer, 1, 0, false).
 			AddItem(inst.Value2, 0, 1, false)
-		rows = [][]core.View{firstRow, {inst.Value1, inst.Value2}}
+		row = append(row, inst.Value1, inst.Value2)
+		proportion = 2
 	default:
 		inst.valuesLine.AddItem(inst.Value1, 0, 1, false)
-		rows = [][]core.View{firstRow, {inst.Value1}}
+		row = append(row, inst.Value1)
 	}
-	inst.navigator.UpdateOrderedViews(rows, 0)
+	inst.ResizeItem(inst.valuesLine, 0, proportion)
+	inst.navigator.UpdateOrderedViews([][]core.View{row}, 0)
 	inst.navigator.SetFocusedRow(0)
 }
 
@@ -900,26 +983,23 @@ func NewDynamoDBScanInputView(appContext *core.AppContext) *DynamoDBScanInputVie
 		SetPlaceholder("id,timestamp,name")
 
 	var wrapper = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(indexRow(indexDropDown, readDropDown), 1, 0, false).
+		AddItem(indexRow(indexDropDown, readDropDown, runButton), 1, 0, false).
 		AddItem(projAttrInput, 1, 0, false)
 
 	for _, view := range filterInputViews {
-		wrapper.AddItem(view, 2, 0, true)
+		wrapper.AddItem(view, 1, 0, true)
 	}
 
-	wrapper.
-		AddItem(runButton, 1, 0, true).
-		AddItem(tview.NewBox(), 0, 1, false)
+	wrapper.AddItem(tview.NewBox(), 0, 1, false)
 	wrapper.SetBorder(true).SetTitle("Scan").SetTitleAlign(tview.AlignLeft)
 
 	var navigator = core.NewViewNavigation2D(wrapper,
 		[][]core.View{
-			{indexDropDown, readDropDown},
+			{indexDropDown, readDropDown, runButton},
 			{projAttrInput},
 			{filterInputViews[0]},
 			{filterInputViews[1]},
 			{filterInputViews[2]},
-			{runButton},
 		},
 		appContext.App,
 	)

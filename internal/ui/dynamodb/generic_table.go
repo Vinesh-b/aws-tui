@@ -92,7 +92,11 @@ type DynamoDBGenericTable struct {
 	searchSummary string
 	shownSummary  string
 	// shownStats are what the pages of the items shown read
-	shownStats         readStats
+	shownStats readStats
+	// morePages is true when the search shown has pages left to read
+	morePages bool
+	// searching is true until the latest search has loaded
+	searching          bool
 	serviceCtx         *core.ServiceContext[awsapi.DynamoDBApi]
 	attributeIdxMap    map[string]int
 	pkName             string
@@ -212,8 +216,21 @@ func (inst *DynamoDBGenericTable) captureSearchKeys() {
 				return nil
 			}
 		}
+		if core.IsMoveDownKey(event) && inst.canReadOn() && !inst.IsAnOverlayVisible() {
+			if !inst.searching {
+				inst.ExecuteSearch(inst.lastTableOp, inst.lastSearchExpr, false)
+			}
+			return nil
+		}
 		return overlays(event)
 	})
+}
+
+// canReadOn is true when none of the pages read had a match, but there are more
+// to read. The table can't ask for them itself, as it has no last row to move
+// down from.
+func (inst *DynamoDBGenericTable) canReadOn() bool {
+	return len(inst.data) == 0 && inst.morePages
 }
 
 // SetShowSearchFormFunc sets how the form of a query or scan is opened
@@ -267,6 +284,19 @@ func (inst *DynamoDBGenericTable) ClearSearch() {
 	inst.ExecuteSearch(DDBTableScan, expression.Expression{}, true)
 }
 
+// cellText is the attribute of the item as its cell shows it, which is empty
+// when the item doesn't have the attribute
+func cellText(item map[string]any, name string) string {
+	var value, ok = item[name]
+	if !ok {
+		return ""
+	}
+	if value == nil {
+		return "null"
+	}
+	return fmt.Sprintf("%v", value)
+}
+
 func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 	if inst.tableDescription == nil {
 		return
@@ -313,7 +343,7 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 
 	for rowIdx, rowData := range inst.data {
 		for heading, colIdx := range inst.attributeIdxMap {
-			var text = fmt.Sprintf("%v", rowData[heading])
+			var text = cellText(rowData, heading)
 			var cell *tview.TableCell
 
 			if colIdx == 0 {
@@ -337,6 +367,10 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 	)
 
 	var titleExtra = utils.ClampStringLen(inst.tableDescription.TableName, 100)
+	if inst.canReadOn() {
+		// First, as a long search would push it out of the title
+		titleExtra += fmt.Sprintf(" · no matches yet, %s reads on", core.FormatRune(core.APP_KEY_BINDINGS.MoveDownRune))
+	}
 	if len(inst.shownSummary) > 0 {
 		// Typed values can hold [ ], which the title would take as colours
 		titleExtra += " · " + tview.Escape(utils.ClampStringLen(&inst.shownSummary, 120))
@@ -345,6 +379,7 @@ func (inst *DynamoDBGenericTable) populateDynamoDBTable(extend bool) {
 		titleExtra += " · " + stats
 	}
 	inst.SetTitleExtra(titleExtra)
+	inst.SetHasMore(inst.morePages)
 	inst.RefreshTitle(len(inst.data))
 
 	inst.table.Select(inst.lastSelectedRowIdx, 0)
@@ -366,6 +401,7 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 	inst.searchCancel = cancel
 	inst.searchDone = done
 	inst.searchId++
+	inst.searching = true
 
 	var searchId = inst.searchId
 	var tableName = inst.selectedTable
@@ -425,15 +461,18 @@ func (inst *DynamoDBGenericTable) ExecuteSearch(operation DDBTableOp, expr expre
 			return
 		}
 
+		inst.searching = false
 		inst.tableDescription = description
 		inst.shownSummary = summary
 		if reset {
 			inst.data = nil
 			inst.shownStats = readStats{}
+			inst.morePages = false
 		}
 		inst.data = append(inst.data, page.Items...)
 		if pageRead {
 			inst.shownStats.add(page)
+			inst.morePages = page.HasMore
 		}
 		inst.populateDynamoDBTable(!reset)
 	})

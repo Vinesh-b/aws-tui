@@ -164,7 +164,7 @@ func TestScanInputView__NavigatesIntoAndOutOfTheFilters(t *testing.T) {
 		t.Fatalf("Expected focus on the condition of the first filter")
 	}
 
-	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusDown)
+	view.navigator.NavigateWithin(core.APP_KEY_BINDINGS.ViewFocusRight)
 	if app.GetFocus() != first.Value1 {
 		t.Fatalf("Expected focus on the value of the first filter")
 	}

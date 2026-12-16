@@ -49,6 +49,10 @@ type Api struct {
 	deleteErr   error
 	queries     []awsapi.DynamoDBReadOptions
 	scans       []awsapi.DynamoDBReadOptions
+	// scanForces are whether each scan was to start again
+	scanForces []bool
+	// morePages is whether every page has others after it
+	morePages bool
 	// scannedCount and capacity are those of every page, when set
 	scannedCount *int32
 	capacity     *float64
@@ -77,6 +81,9 @@ func WithPageStats(scannedCount int32, capacity float64) Option {
 	return func(f *Api) { f.scannedCount, f.capacity = &scannedCount, &capacity }
 }
 
+// WithMorePages says that every page has others after it, until SetMorePages
+func WithMorePages() Option { return func(f *Api) { f.morePages = true } }
+
 // WithQueryFunc gives the result of each query by its call number, starting at 0.
 func WithQueryFunc(fn func(ctx context.Context, call int) ([]map[string]any, error)) Option {
 	return func(f *Api) { f.queryFunc = fn }
@@ -94,6 +101,21 @@ func (f *Api) SetItems(items []map[string]any) {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	f.items = items
+}
+
+// SetMorePages says whether the pages from now on have others after them
+func (f *Api) SetMorePages(morePages bool) {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	f.morePages = morePages
+}
+
+// ScanForces returns, for every scan made so far, whether it was to start
+// again instead of reading the next page.
+func (f *Api) ScanForces() []bool {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.scanForces)
 }
 
 func (f *Api) Items() []map[string]any {
@@ -140,7 +162,7 @@ func indexNames(reads []awsapi.DynamoDBReadOptions) []string {
 // page is the page of the items, with the stats set for every page. The lock
 // must be held.
 func (f *Api) page(items []map[string]any) awsapi.DynamoDBPage {
-	var page = awsapi.DynamoDBPage{Items: items, ScannedCount: int32(len(items))}
+	var page = awsapi.DynamoDBPage{Items: items, ScannedCount: int32(len(items)), HasMore: f.morePages}
 	if f.scannedCount != nil {
 		page.ScannedCount = *f.scannedCount
 	}
@@ -201,6 +223,7 @@ func (f *Api) ScanTable(
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	f.scans = append(f.scans, options)
+	f.scanForces = append(f.scanForces, force)
 	return f.page(f.items), f.err
 }
 

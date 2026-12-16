@@ -146,7 +146,7 @@ func TestFilterInputView__GenerateFilterConditionPropagatesInputError(t *testing
 	}
 }
 
-// valueInputsShown are the value inputs on the second line of the filter
+// valueInputsShown are the value inputs of the filter
 // with the condition chosen
 func valueInputsShown(condition string) []*core.InputField {
 	return valueInputsOf(newFilterView(filterFields{"name", "string", condition, "", ""}))

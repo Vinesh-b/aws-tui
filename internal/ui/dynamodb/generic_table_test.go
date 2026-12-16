@@ -55,7 +55,7 @@ func TestGenericTable__KeyColumnsComeFirst(t *testing.T) {
 func TestGenericTable__EachRowShowsItsAttributeValues(t *testing.T) {
 	var table = newResultsTable(
 		map[string]any{"id": "u1", "name": "alice", "age": 30},
-		map[string]any{"id": "u2", "name": "bob"},
+		map[string]any{"id": "u2", "name": "bob", "nick": nil},
 	)
 	table.tableDescription = newTableDescription("users", hashKey("id"))
 
@@ -71,7 +71,8 @@ func TestGenericTable__EachRowShowsItsAttributeValues(t *testing.T) {
 		{1, "age", "30"},
 		{2, "id", "u2"},
 		{2, "name", "bob"},
-		{2, "age", "<nil>"},
+		{2, "age", ""},
+		{2, "nick", "null"},
 	}
 	for _, tt := range tests {
 		if got := cellFor(table, tt.row, tt.heading); got != tt.want {

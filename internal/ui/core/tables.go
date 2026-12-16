@@ -576,6 +576,11 @@ func (inst *SelectableTable[T]) movesPastLastRow(event *tcell.EventKey) bool {
 	if inst.loadMore == nil || inst.loadingMore || row != inst.table.GetRowCount()-1 {
 		return false
 	}
+	return IsMoveDownKey(event)
+}
+
+// IsMoveDownKey is true for a key that moves the cursor of a table down
+func IsMoveDownKey(event *tcell.EventKey) bool {
 	switch event.Key() {
 	case tcell.KeyDown, tcell.KeyPgDn, tcell.KeyCtrlF, tcell.KeyEnd, APP_KEY_BINDINGS.TextViewPageDown:
 		return true

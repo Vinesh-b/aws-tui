@@ -69,6 +69,9 @@ type DynamoDBPage struct {
 	// ConsumedCapacity is the read capacity units the page took, nil when the
 	// service doesn't say
 	ConsumedCapacity *float64
+	// HasMore is set when there are pages after this one, which can have items
+	// even when this one has none that match the filter
+	HasMore bool
 }
 
 func consumedCapacityUnits(capacity *types.ConsumedCapacity) *float64 {
@@ -186,6 +189,7 @@ func (inst *dynamoDBApi) ScanTable(
 		attributevalue.UnmarshalListOfMaps(output.Items, &page.Items)
 		page.ScannedCount = output.ScannedCount
 		page.ConsumedCapacity = consumedCapacityUnits(output.ConsumedCapacity)
+		page.HasMore = inst.scanPaginator.HasMorePages()
 	}
 	return page, err
 }
@@ -236,6 +240,7 @@ func (inst *dynamoDBApi) QueryTable(
 
 	page.ScannedCount = output.ScannedCount
 	page.ConsumedCapacity = consumedCapacityUnits(output.ConsumedCapacity)
+	page.HasMore = inst.queryPaginator.HasMorePages()
 	return page, nil
 }
 

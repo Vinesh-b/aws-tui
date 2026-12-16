@@ -2,11 +2,14 @@ package dynamodb
 
 import (
 	"fmt"
+	"testing"
 
 	"aws-tui/internal/ui/uitest"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
 )
 
 type filterFields struct {
@@ -46,4 +49,17 @@ func hashKey(name string) types.KeySchemaElement {
 
 func rangeKey(name string) types.KeySchemaElement {
 	return types.KeySchemaElement{AttributeName: aws.String(name), KeyType: types.KeyTypeRange}
+}
+
+// newDrawnScreen draws the view on a screen of the size
+func newDrawnScreen(t *testing.T, view tview.Primitive, width int, height int) tcell.SimulationScreen {
+	t.Helper()
+	var screen = tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatalf("failed to init screen: %v", err)
+	}
+	screen.SetSize(width, height)
+	view.SetRect(0, 0, width, height)
+	view.Draw(screen)
+	return screen
 }

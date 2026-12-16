@@ -2022,3 +2022,28 @@ func TestDynamoDBScanTableWithoutCapacityLeavesItUnknown(t *testing.T) {
 		t.Errorf("request = %s, want an eventually consistent read", body)
 	}
 }
+
+func TestDynamoDBPagesSayWhetherThereAreMore(t *testing.T) {
+	var api = NewDynamoDBApi(useFakeAws(t, func(call int, _ *http.Request, _ string) *http.Response {
+		// Each search has two pages, with nothing that matches in the first
+		if call%2 == 1 {
+			return jsonResponse(`{"Items":[],"ScannedCount":100,"LastEvaluatedKey":{"id":{"S":"u1"}}}`)
+		}
+		return jsonResponse(`{"Items":[{"id":{"S":"u2"}}],"ScannedCount":1}`)
+	}).clients, testLogger())
+
+	var searches = map[string]func(
+		context.Context, string, expression.Expression, DynamoDBReadOptions, bool,
+	) (DynamoDBPage, error){"scan": api.ScanTable, "query": api.QueryTable}
+	for name, search := range searches {
+		for i, want := range []bool{true, false} {
+			var page, err = search(context.Background(), "users", expression.Expression{}, DynamoDBReadOptions{}, i == 0)
+			if err != nil {
+				t.Fatalf("%s: unexpected error: %v", name, err)
+			}
+			if page.HasMore != want {
+				t.Errorf("%s: page %d has more = %v, want %v", name, i+1, page.HasMore, want)
+			}
+		}
+	}
+}
