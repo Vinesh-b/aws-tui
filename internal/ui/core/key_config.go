@@ -27,6 +27,7 @@ var keyBindingConflictGroups = [][]string{
 	{
 		"help", "reset", "find", "textCopy",
 		"moveUp", "moveDown", "moveTop", "moveBottom", "mark", "follow", "timeRange", "filter", "removeItem",
+		"upload",
 		"commandLine", "moveFirstColumn", "moveLineStart", "moveLineEnd",
 	},
 	{
@@ -36,6 +37,7 @@ var keyBindingConflictGroups = [][]string{
 		"textViewUndo", "textViewVisualMode", "textViewVisualLine", "textViewInsertMode",
 		"commandLine",
 	},
+	{"download", "upload"},
 	{"viewFocusUp", "viewFocusDown", "viewFocusLeft", "viewFocusRight"},
 	{"historyBack", "historyForward"},
 	// The run key is taken before the views of its page get theirs. It is in a
@@ -112,6 +114,7 @@ func keyBindingFields(bindings *KeyBindings) map[string]keyBinding {
 		"timeRange":          {rune: &bindings.TimeRange},
 		"unmask":             {rune: &bindings.Unmask},
 		"download":           {rune: &bindings.Download},
+		"upload":             {rune: &bindings.Upload},
 		"filter":             {rune: &bindings.Filter},
 		"sort":               {rune: &bindings.Sort},
 		"removeItem":         {rune: &bindings.RemoveItem},

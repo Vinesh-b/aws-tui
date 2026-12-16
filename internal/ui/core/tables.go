@@ -656,9 +656,9 @@ func (inst *SelectableTable[T]) snapshotRows() [][]string {
 	return rows
 }
 
-// resolveSavePath turns the path typed by the user into an absolute one,
-// expanding a leading ~ to the home directory.
-func resolveSavePath(input string) (string, error) {
+// ResolvePath turns the path typed by the user into an absolute one, expanding
+// a leading ~ to the home directory.
+func ResolvePath(input string) (string, error) {
 	var name = strings.TrimSpace(input)
 	if name == "" {
 		return "", fmt.Errorf("file path is empty")
@@ -672,7 +672,12 @@ func resolveSavePath(input string) (string, error) {
 		name = filepath.Join(home, name[1:])
 	}
 
-	var abs, err = filepath.Abs(name)
+	return filepath.Abs(name)
+}
+
+// resolveSavePath is the absolute path of a file to write
+func resolveSavePath(input string) (string, error) {
+	var abs, err = ResolvePath(input)
 	if err != nil {
 		return "", err
 	}

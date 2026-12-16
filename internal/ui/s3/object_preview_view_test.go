@@ -226,6 +226,7 @@ func TestDetailsView__PreviewTabOnlyDownloadsOnceItIsOpened(t *testing.T) {
 		NewBucketObjectsTable(serviceCtx),
 		NewS3ObjectDetailsTable(serviceCtx),
 		NewObjectPreviewView(serviceCtx),
+		NewUploadView(serviceCtx),
 		serviceCtx,
 	)
 	uitest.ShowPage(t, serviceCtx.App, view)
@@ -255,6 +256,7 @@ func TestDetailsView__SelectingObjectUsesTheBucketItWasListedFrom(t *testing.T) 
 		NewBucketObjectsTable(serviceCtx),
 		NewS3ObjectDetailsTable(serviceCtx),
 		NewObjectPreviewView(serviceCtx),
+		NewUploadView(serviceCtx),
 		serviceCtx,
 	)
 	view.InitInputCapture()

@@ -157,6 +157,9 @@ func NewTabViewHorizontal(appCtx *AppContext) *TabViewHorizontal {
 		if _, isNumber := tabNumberKey(event); isNumber && isTextEntry(appCtx.App.GetFocus()) {
 			return event
 		}
+		if taker, ok := appCtx.App.GetFocus().(tabKeyTaker); ok && event.Key() == tcell.KeyTab && taker.TakesTabKey() {
+			return event
+		}
 		if view.HandleTabKey(event) {
 			return nil
 		}

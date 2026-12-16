@@ -37,6 +37,7 @@ func TestHomeView__PreviewKeepsTheFocusWhenItsTabIsOpenedAndLoaded(t *testing.T)
 		NewBucketObjectsTable(serviceCtx),
 		NewS3ObjectDetailsTable(serviceCtx),
 		preview,
+		NewUploadView(serviceCtx),
 		serviceCtx,
 	)
 	var page = core.NewServiceRootView(string(core.S3BUCKETS), appCtx)

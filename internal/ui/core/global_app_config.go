@@ -94,6 +94,7 @@ type KeyBindings struct {
 	TimeRange          rune
 	Unmask             rune
 	Download           rune
+	Upload             rune
 	Filter             rune
 	Sort               rune
 	RemoveItem         rune
@@ -163,6 +164,7 @@ var APP_KEY_BINDINGS = KeyBindings{
 	TimeRange:          't',
 	Unmask:             'U',
 	Download:           'D',
+	Upload:             'u',
 	Filter:             'F',
 	Sort:               'o',
 	RemoveItem:         'x',

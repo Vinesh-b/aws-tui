@@ -14,6 +14,7 @@ import (
 const (
 	S3TabNameDetails = "Details"
 	S3TabNamePreview = "Preview"
+	S3TabNameUpload  = "Upload"
 )
 
 type S3BucketsDetailsView struct {
@@ -22,6 +23,8 @@ type S3BucketsDetailsView struct {
 	objectsTable       *BucketObjectsTable
 	objectDetailsTable *S3ObjectDetailsTable
 	objectPreview      *ObjectPreviewView
+	uploadView         *UploadView
+	tabView            *core.TabViewHorizontal
 	serviceCtx         *core.ServiceContext[awsapi.S3BucketsApi]
 }
 
@@ -30,6 +33,7 @@ func NewS3bucketsDetailsView(
 	bucketObjectsTable *BucketObjectsTable,
 	bucketObjectDetailsTable *S3ObjectDetailsTable,
 	objectPreview *ObjectPreviewView,
+	uploadView *UploadView,
 	serviceViewCtx *core.ServiceContext[awsapi.S3BucketsApi],
 ) *S3BucketsDetailsView {
 	const objectsTableSize = 4000
@@ -37,7 +41,8 @@ func NewS3bucketsDetailsView(
 
 	var tabView = core.NewTabViewHorizontal(serviceViewCtx.AppContext).
 		AddAndSwitchToTab(S3TabNameDetails, bucketObjectDetailsTable, 0, 1, true).
-		AddTab(S3TabNamePreview, objectPreview, 0, 1, true)
+		AddTab(S3TabNamePreview, objectPreview, 0, 1, true).
+		AddTab(S3TabNameUpload, uploadView, 0, 1, true)
 
 	tabView.SetOnTabChangeFunc(func(tabName string, index int) {
 		objectPreview.SetVisible(tabName == S3TabNamePreview)
@@ -73,6 +78,8 @@ func NewS3bucketsDetailsView(
 	}
 	bucketObjectDetailsTable.ErrorMessageCallback = errorHandler
 	objectPreview.ErrorMessageCallback = errorHandler
+	uploadView.ErrorMessageCallback = errorHandler
+	uploadView.ConfirmCallback = serviceView.Confirm
 
 	return &S3BucketsDetailsView{
 		ServicePageView:    serviceView,
@@ -80,6 +87,8 @@ func NewS3bucketsDetailsView(
 		objectsTable:       bucketObjectsTable,
 		objectDetailsTable: bucketObjectDetailsTable,
 		objectPreview:      objectPreview,
+		uploadView:         uploadView,
+		tabView:            tabView,
 		serviceCtx:         serviceViewCtx,
 	}
 }
@@ -105,6 +114,13 @@ func (inst *S3BucketsDetailsView) InitInputCapture() {
 		inst.objectDetailsTable.RefreshDetails(bucket, key)
 		inst.objectPreview.SetObject(bucket, key)
 	})
+
+	inst.objectsTable.SetOnFolderChanged(inst.uploadView.SetDestination)
+	inst.objectsTable.SetOnUpload(func() {
+		inst.tabView.SwitchToTab(S3TabNameUpload)
+		inst.uploadView.Open()
+	})
+	inst.uploadView.SetOnUploaded(inst.objectsTable.RefreshFolderOf)
 }
 
 const (
@@ -190,6 +206,7 @@ func NewS3bucketsHomeView(appCtx *core.AppContext, api awsapi.S3BucketsApi) core
 			NewBucketObjectsTable(serviceCtx),
 			NewS3ObjectDetailsTable(serviceCtx),
 			NewObjectPreviewView(serviceCtx),
+			NewUploadView(serviceCtx),
 			serviceCtx,
 		)
 		accessPointsView = NewAccessPointsPageView(

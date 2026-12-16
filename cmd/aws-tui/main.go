@@ -4,16 +4,23 @@ import (
 	"aws-tui/internal/awsapi"
 	"aws-tui/internal/settings"
 	"aws-tui/internal/ui/app"
+	"aws-tui/internal/ui/core"
 	"context"
 	"flag"
 	"fmt"
 	"log"
+	"os"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 )
+
+// exitTimeout is how long the program waits for what runs in the background to
+// end, which is a little longer than an upload takes to clean up at most
+const exitTimeout = awsapi.UploadCleanUpTimeout + 2*time.Second
 
 func VersionString() string {
 	var buildInfo = []string{
@@ -83,10 +90,13 @@ func main() {
 		log.Fatal(err)
 	}
 
+	var tasks core.BackgroundTasks
 	// Without a settings file the app still runs, it just forgets the settings
 	var appOptions = []app.Option{app.WithSessionPollAtStart(),
 		app.WithProfile(profile),
 		app.WithStartCommand(open),
+		app.WithTasks(&tasks),
+		app.WithStandardLog(log.Default()),
 	}
 	if readOnly {
 		appOptions = append(appOptions, app.WithReadOnly())
@@ -101,5 +111,13 @@ func main() {
 
 	if err := tuiApp.EnableMouse(true).Run(); err != nil {
 		panic(err)
+	}
+
+	// An upload that was running removes the parts it had sent
+	cancel()
+	var ended = tasks.Wait(exitTimeout)
+	log.SetOutput(os.Stderr)
+	if !ended {
+		log.Print("exited before everything in the background had ended")
 	}
 }

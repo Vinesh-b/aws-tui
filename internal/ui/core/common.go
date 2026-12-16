@@ -37,6 +37,10 @@ type AppContext struct {
 	// AthenaQueriesPath is the file the Athena queries are kept in, which is
 	// empty if they are not kept
 	AthenaQueriesPath string
+	// Tasks are waited for when the app exits
+	Tasks *BackgroundTasks
+	// keptState is what KeptState built, by name
+	keptState map[string]any
 
 	// clients are the api clients of the profile and region in use, which are
 	// built from clientsConfig when they are first asked for, and refuse what
@@ -234,6 +238,7 @@ func NewAppContext(
 		App:           app,
 		Logger:        logger,
 		Theme:         theme,
+		Tasks:         &BackgroundTasks{},
 		clientsConfig: cfg,
 		clipboard:     newAppClipboard(),
 	}

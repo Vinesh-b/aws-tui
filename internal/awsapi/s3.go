@@ -24,6 +24,8 @@ type S3BucketsApi interface {
 		force bool,
 	) ([]types.Object, []types.CommonPrefix, error)
 	DownloadFile(ctx context.Context, bucketName string, objectKey string, fileName string) error
+	// UploadFile sends a local file to an object until the context ends
+	UploadFile(ctx context.Context, input UploadInput) error
 	GetObjectContent(ctx context.Context, bucketName string, objectKey string, maxBytes int64) ([]byte, error)
 	GetBucketPolicy(ctx context.Context, bucketArn string, force bool) (string, error)
 	GetBucketTags(

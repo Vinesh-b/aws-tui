@@ -72,6 +72,7 @@ Going back and forward works like the history of a browser, and also across serv
 | `o` | Sort by the selected column, then the other way, then as loaded. Columns of numbers are sorted as numbers, empty cells are last. | `sort` |
 | `q` | Query the table, such as a DynamoDB table, or the marked log groups with Insights | `tableQuery` |
 | `s` | Scan the DynamoDB table | `tableScan` |
+| `u` | Upload a file to the S3 folder shown, in the Upload tab. `Tab` completes the path of the file. An object that is already there is only replaced once it is confirmed. | `upload` |
 | `m` | Mark a log group to query with Insights, on the Groups page or in the Groups tab of the Insights page, which lists the marked ones first | `mark` |
 | `x`, `dd` | Unmark a log group, delete a saved query, or delete a DynamoDB item. Queries and DynamoDB items are only deleted once it is confirmed. | `removeItem`, `removeItemSequence` |
 

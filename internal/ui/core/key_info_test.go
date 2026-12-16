@@ -118,7 +118,7 @@ func TestKeyBindingInfos__ListGeneralKeysBeforeTheKeysOfEachService(t *testing.T
 		}
 	}
 
-	var services = map[string]string{"tableScan": "DynamoDB", "download": "S3", "follow": "CloudWatch"}
+	var services = map[string]string{"tableScan": "DynamoDB", "download": "S3", "upload": "S3", "follow": "CloudWatch"}
 	for _, info := range KeyBindingInfos() {
 		if want, ok := services[info.Name]; ok && info.Section() != want {
 			t.Errorf("%s is in %q, want %q", info.Name, info.Section(), want)

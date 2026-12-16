@@ -415,10 +415,24 @@ type appOptions struct {
 	profile            string
 	startCommand       string
 	readOnly           bool
+	tasks              *core.BackgroundTasks
+	standardLog        *log.Logger
 }
 
 // Option changes how the application is created.
 type Option func(*appOptions)
+
+// WithTasks runs what has to end before the program exits in the tasks, so that
+// they can be waited for once the app has stopped
+func WithTasks(tasks *core.BackgroundTasks) Option {
+	return func(options *appOptions) { options.tasks = tasks }
+}
+
+// WithStandardLog makes the logger write to the debug logs of the app. Modules
+// that log to the default logger would write over the screen otherwise.
+func WithStandardLog(logger *log.Logger) Option {
+	return func(options *appOptions) { options.standardLog = logger }
+}
 
 // WithReadOnly makes the app refuse everything that could change something in
 // the account, whichever profile or region is switched to. The status bars
@@ -548,6 +562,12 @@ func newApplication(
 		appContext.SetSystemClipboard(options.copyToSystem)
 	}
 	var store = &settingsStore{path: options.settingsPath, saved: saved}
+	if options.standardLog != nil {
+		options.standardLog.SetOutput(errorTextArea)
+	}
+	if options.tasks != nil {
+		appContext.Tasks = options.tasks
+	}
 	appContext.DownloadDir = saved.Files.DownloadDir
 	appContext.QueriesPath = settings.QueriesPath(options.settingsPath)
 	appContext.AthenaQueriesPath = settings.AthenaQueriesPath(options.settingsPath)

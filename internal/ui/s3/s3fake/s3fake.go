@@ -35,6 +35,13 @@ type Api struct {
 	contentCalls int
 	downloads    []Download
 	downloadErr  error
+	uploads      []awsapi.UploadInput
+	uploadErr    error
+	// existing are the "<bucket>/<key>" that are only replaced when asked to
+	existing map[string]awsapi.ObjectExistsError
+	// holdUploads makes uploads run until they are cancelled or released
+	holdUploads  chan struct{}
+	listed       []string
 	accessPoints []s3controlTypes.AccessPoint
 	// accessPointDetails are what GetAccessPoint gives, by ARN
 	accessPointDetails map[string]s3control.GetAccessPointOutput
@@ -64,6 +71,19 @@ func WithAccessPoints(points []s3controlTypes.AccessPoint) Option {
 	return func(f *Api) { f.accessPoints = points }
 }
 
+func WithUploadErr(err error) Option { return func(f *Api) { f.uploadErr = err } }
+
+// WithExisting makes an upload to the object fail unless it overwrites
+func WithExisting(object awsapi.ObjectExistsError) Option {
+	return func(f *Api) { f.existing[object.Bucket+"/"+object.Key] = object }
+}
+
+// WithHeldUploads makes every upload send half of 100 bytes and then wait until
+// it is cancelled or ReleaseUploads is called
+func WithHeldUploads() Option {
+	return func(f *Api) { f.holdUploads = make(chan struct{}) }
+}
+
 // WithAccessPointDetails gives what GetAccessPoint returns for the ARN
 func WithAccessPointDetails(accessPointArn string, details s3control.GetAccessPointOutput) Option {
 	return func(f *Api) { f.accessPointDetails[accessPointArn] = details }
@@ -76,6 +96,7 @@ func WithAccessPointPolicy(accessPointArn string, policy string) Option {
 
 func New(options ...Option) *Api {
 	var f = &Api{
+		existing:            map[string]awsapi.ObjectExistsError{},
 		accessPointDetails:  map[string]s3control.GetAccessPointOutput{},
 		accessPointPolicies: map[string]string{},
 	}
@@ -123,6 +144,7 @@ func (f *Api) ListObjects(
 ) ([]types.Object, []types.CommonPrefix, error) {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
+	f.listed = append(f.listed, bucketName+"/"+prefix)
 	return f.objects, f.dirs, f.err
 }
 
@@ -161,6 +183,45 @@ func (f *Api) Downloads() []Download {
 	f.mtx.Lock()
 	defer f.mtx.Unlock()
 	return slices.Clone(f.downloads)
+}
+
+// UploadFile records the call. It reads no file.
+func (f *Api) UploadFile(ctx context.Context, input awsapi.UploadInput) error {
+	f.mtx.Lock()
+	f.uploads = append(f.uploads, input)
+	var err, hold = f.uploadErr, f.holdUploads
+	if object, ok := f.existing[input.Bucket+"/"+input.Key]; ok && !input.Overwrite {
+		err = &object
+	}
+	f.mtx.Unlock()
+
+	if err != nil || hold == nil {
+		return err
+	}
+	input.OnProgress(50, 100)
+	select {
+	case <-hold:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// ReleaseUploads ends the uploads held by WithHeldUploads. It is called once.
+func (f *Api) ReleaseUploads() { close(f.holdUploads) }
+
+// Uploads are the UploadFile calls so far.
+func (f *Api) Uploads() []awsapi.UploadInput {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.uploads)
+}
+
+// Listed are the "<bucket>/<prefix>" ListObjects was called with, in order
+func (f *Api) Listed() []string {
+	f.mtx.Lock()
+	defer f.mtx.Unlock()
+	return slices.Clone(f.listed)
 }
 
 // SetErr makes every following call that uses the shared error fail

@@ -24,6 +24,8 @@ type BucketObjectsTable struct {
 	ErrorMessageCallback func(text string, a ...any)
 	InfoMessageCallback  func(text string, a ...any)
 	downloadDir          string
+	onUpload             func()
+	onFolderChanged      func(bucket string, dir string)
 	selectedObject       types.Object
 	selectedBucket       string
 	selectedDir          string
@@ -48,6 +50,8 @@ func NewBucketObjectsTable(
 		ErrorMessageCallback: func(text string, a ...any) {},
 		InfoMessageCallback:  func(text string, a ...any) {},
 		downloadDir:          ".",
+		onUpload:             func() {},
+		onFolderChanged:      func(string, string) {},
 		selectedObject:       types.Object{},
 		selectedBucket:       "",
 		selectedDir:          "",
@@ -57,6 +61,7 @@ func NewBucketObjectsTable(
 	}
 
 	view.HelpView.View.AddRune(core.APP_KEY_BINDINGS.Download, "Download the selected object to the current directory")
+	view.HelpView.View.AddRune(core.APP_KEY_BINDINGS.Upload, "Upload a file to the folder shown")
 	view.populateS3ObjectsTable(nil, nil)
 	view.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey { return event })
 	view.SetSelectionChangedFunc(func(row, column int) {})
@@ -161,6 +166,7 @@ func (inst *BucketObjectsTable) SetSelectedFunc(handler func(row, column int)) {
 		if isDir {
 			// Load and show files in currently selected directory.
 			inst.selectedDir = prefix
+			inst.onFolderChanged(inst.selectedBucket, prefix)
 			inst.ClearFilter()
 			inst.RefreshObjects(true)
 		}
@@ -186,6 +192,9 @@ func (inst *BucketObjectsTable) SetInputCapture(capture func(event *tcell.EventK
 		case core.APP_KEY_BINDINGS.Download:
 			inst.DownloadSelected()
 			return nil
+		case core.APP_KEY_BINDINGS.Upload:
+			inst.onUpload()
+			return nil
 		}
 		return capture(event)
 	})
@@ -196,6 +205,26 @@ func (inst *BucketObjectsTable) SetSelectedBucket(name string) {
 	inst.selectedDir = ""
 	inst.selectedObject = types.Object{}
 	inst.ClearFilter()
+	inst.onFolderChanged(name, "")
+}
+
+// SetOnUpload sets what the key to upload a file does
+func (inst *BucketObjectsTable) SetOnUpload(handler func()) {
+	inst.onUpload = handler
+}
+
+// SetOnFolderChanged sets what is called when another bucket or folder is
+// listed
+func (inst *BucketObjectsTable) SetOnFolderChanged(handler func(bucket string, dir string)) {
+	inst.onFolderChanged = handler
+}
+
+// RefreshFolderOf lists the objects again if the object is in the folder shown,
+// or in a folder under it, which can be new
+func (inst *BucketObjectsTable) RefreshFolderOf(bucket string, key string) {
+	if bucket == inst.selectedBucket && strings.HasPrefix(key, inst.selectedDir) {
+		inst.RefreshObjects(true)
+	}
 }
 
 // GetSelectedBucket is the bucket the listed objects belong to. It does not

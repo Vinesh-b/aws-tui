@@ -115,6 +115,7 @@ var serviceKeyBindingInfosDynamoDB = []KeyBindingInfo{
 
 var serviceKeyBindingInfosS3 = []KeyBindingInfo{
 	{Name: "download", Group: "Tables", Description: "Download the selected S3 object to the current directory"},
+	{Name: "upload", Group: "Tables", Description: "Upload a file to the S3 folder shown"},
 }
 
 // KeyBindingInfos are the key bindings, in the order to list them
