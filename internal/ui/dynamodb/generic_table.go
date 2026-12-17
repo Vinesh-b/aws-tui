@@ -159,6 +159,12 @@ func NewDynamoDBGenericTable(
 		case copyKeyKey:
 			table.copySelectedItem(table.keyAsDynamoDBJson)
 			return nil
+		case filterByCellKey:
+			table.FilterByCell()
+			return nil
+		case queryByCellKey:
+			table.QueryByCell()
+			return nil
 		}
 		return event
 	})
@@ -185,6 +191,8 @@ func NewDynamoDBGenericTable(
 		AddItem("F", "Jump to previous search result", nil).
 		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableQuery), "Search by the key, with a query", nil).
 		AddItem(core.FormatRune(core.APP_KEY_BINDINGS.TableScan), "Search by filters only, with a scan", nil).
+		AddItem(core.FormatRune(filterByCellKey), "Filter by the value of the selected cell", nil).
+		AddItem(core.FormatRune(queryByCellKey), "Query by the value of the selected cell, if it is a partition key", nil).
 		AddItem(core.FormatRune(clearSearchKey), "Clear the search and scan the whole table", nil).
 		AddItem(core.FormatRune(copyItemKey), "Copy the selected item as JSON", nil).
 		AddItem(core.FormatRune(copyTypedItemKey), "Copy the selected item as DynamoDB JSON", nil).

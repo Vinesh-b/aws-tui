@@ -378,11 +378,15 @@ func (inst *DynamoDBSearchInputView) EnterKey() {
 // EnterFilters makes the first filter the view to focus first, and clears the
 // keys so that the search is a scan
 func (inst *DynamoDBSearchInputView) EnterFilters() {
+	inst.clearKeys()
+	inst.filters[0].navigator.SetFocusedRow(0)
+	inst.navigator.SetFocusedRow(inst.rowOf(inst.filters[0]))
+}
+
+func (inst *DynamoDBSearchInputView) clearKeys() {
 	inst.pkInput.SetText("")
 	inst.skValues.first.SetText("")
 	inst.skValues.second.SetText("")
-	inst.filters[0].navigator.SetFocusedRow(0)
-	inst.navigator.SetFocusedRow(inst.rowOf(inst.filters[0]))
 }
 
 // selected returns the index the search reads.
@@ -522,7 +526,6 @@ func (inst *DynamoDBSearchInputView) keyCondition() (expression.KeyConditionBuil
 // filterCondition joins the filters that are filled in with AND. It isn't set
 // when none are. One filled in wrongly is an error.
 func (inst *DynamoDBSearchInputView) filterCondition() (expression.ConditionBuilder, error) {
-	var index = inst.selected()
 	var joined expression.ConditionBuilder
 	for i, filter := range inst.filters {
 		if filter.IsEmpty() {
@@ -534,7 +537,7 @@ func (inst *DynamoDBSearchInputView) filterCondition() (expression.ConditionBuil
 		}
 
 		var name = strings.TrimSpace(filter.AttributeNameInput.GetText())
-		if inst.Operation() == DDBTableQuery && (name == index.pkName || name == index.skName) {
+		if inst.isQueryKey(name) {
 			return joined, fmt.Errorf("Filter %d: %w", i+1, errors.NewDDBViewError(
 				errors.InvalidFilterCondition,
 				fmt.Sprintf("%s is a key of the query, which can't be filtered on", name),

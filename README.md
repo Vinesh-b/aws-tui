@@ -80,6 +80,8 @@ Tables that load their rows a page at a time, such as log events or S3 objects, 
 
 The Search tab of a DynamoDB table makes a query when there is a value for the partition key and a scan when there is none, which its border names. `q` opens it at the key, and `s` at the filters with the keys cleared. Filling in the last filter adds another. The type of a filter is the one the attribute has in the items shown, until another is chosen.
 
+In the items, `=` narrows the search to those with the value of the selected cell, or without the attribute when the cell is blank. `Q` starts a new query by the value of the cell, when its attribute is the partition key of the table or of an index. `c` goes back to the whole table.
+
 ### Details
 
 | Key | Does | Setting |
