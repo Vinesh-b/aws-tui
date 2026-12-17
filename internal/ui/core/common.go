@@ -37,6 +37,9 @@ type AppContext struct {
 	// AthenaQueriesPath is the file the Athena queries are kept in, which is
 	// empty if they are not kept
 	AthenaQueriesPath string
+	// DynamoDBSearchesPath is the file the searches of DynamoDB tables are kept
+	// in, which is empty if they are not kept
+	DynamoDBSearchesPath string
 	// Tasks are waited for when the app exits
 	Tasks *BackgroundTasks
 	// keptState is what KeptState built, by name

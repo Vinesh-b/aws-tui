@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 // SavedQueriesTable lists the queries the user has saved, each with a name of
 // its own, in the order of their names. It asks before one is replaced or
 // deleted, and leaves keeping them in a file to its page.
-type SavedQueriesTable[T comparable] struct {
+type SavedQueriesTable[T any] struct {
 	*SelectableTable[T]
 	queries []T
 	nameOf  func(query T) string
@@ -21,7 +22,7 @@ type SavedQueriesTable[T comparable] struct {
 	confirm func(title string, message string, confirmLabel string, action func())
 }
 
-func NewSavedQueriesTable[T comparable](nameOf func(query T) string, appCtx *AppContext) *SavedQueriesTable[T] {
+func NewSavedQueriesTable[T any](nameOf func(query T) string, appCtx *AppContext) *SavedQueriesTable[T] {
 	var table = &SavedQueriesTable[T]{
 		SelectableTable: NewSelectableTable[T](
 			"Saved Queries", TableRow{"Name"}, appCtx,
@@ -99,7 +100,7 @@ func (inst *SavedQueriesTable[T]) indexOf(name string) int {
 func (inst *SavedQueriesTable[T]) Save(query T) {
 	var name = inst.nameOf(query)
 	var idx = inst.indexOf(name)
-	if idx < 0 || inst.queries[idx] == query {
+	if idx < 0 || reflect.DeepEqual(inst.queries[idx], query) {
 		inst.store(query)
 		return
 	}

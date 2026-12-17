@@ -23,6 +23,9 @@ const (
 	typeFieldWidth      = 6
 )
 
+// saveButtonWidth leaves a space on each side of the label
+const saveButtonWidth = 6
+
 // orderFieldWidth fits the longest of the orderChoices
 const orderFieldWidth = 10
 
@@ -131,6 +134,10 @@ type DynamoDBSearchInputView struct {
 	filters       []*FilterInputView
 	// projectedAttributesInput are the attributes to read, all when empty
 	projectedAttributesInput *core.InputField
+	// nameInput is the name to save the search as
+	nameInput  *core.InputField
+	saveButton *core.Button
+	saveLine   *tview.Flex
 
 	indexes       []queryIndex
 	selectedIndex int
@@ -166,6 +173,8 @@ func NewDynamoDBSearchInputView(appContext *core.AppContext) *DynamoDBSearchInpu
 		skInput:                  skValues.first,
 		skType:                   newTypeView(),
 		projectedAttributesInput: core.NewInputField(theme),
+		nameInput:                core.NewInputField(theme),
+		saveButton:               core.NewButton("Save", theme),
 		guessType:                func(string) (string, bool) { return "", false },
 		navigator:                core.NewViewNavigation2D(wrapper, nil, appContext.App),
 	}
@@ -174,6 +183,13 @@ func NewDynamoDBSearchInputView(appContext *core.AppContext) *DynamoDBSearchInpu
 	view.orderDropDown.SetChoices(orderChoices, "asc")
 	view.projectedAttributesInput.SetLabel("Show").SetLabelWidth(formLabelWidth)
 	view.projectedAttributesInput.SetPlaceholder("all attributes, or names such as id,name")
+
+	view.nameInput.SetLabel("Save as").SetLabelWidth(formLabelWidth)
+	view.nameInput.SetPlaceholder("name")
+	view.saveLine = tview.NewFlex().SetDirection(tview.FlexColumn).
+		AddItem(view.nameInput, 0, 1, true).
+		AddItem(tview.NewBox(), 1, 0, false).
+		AddItem(view.saveButton, saveButtonWidth, 0, true)
 
 	// The = is in the column of the conditions, as the only one a key can have
 	view.pkInput.SetLabelWidth(formLabelWidth + attributeFieldWidth + conditionFieldWidth + 2)
@@ -265,7 +281,10 @@ func (inst *DynamoDBSearchInputView) arrange() {
 	for _, filter := range inst.filters {
 		rows = append(rows, searchRow{filter, []core.View{filter}})
 	}
-	rows = append(rows, searchRow{inst.projectedAttributesInput, []core.View{inst.projectedAttributesInput}})
+	rows = append(rows,
+		searchRow{inst.projectedAttributesInput, []core.View{inst.projectedAttributesInput}},
+		searchRow{inst.saveLine, []core.View{inst.nameInput, inst.saveButton}},
+	)
 
 	inst.setRows(rows)
 }

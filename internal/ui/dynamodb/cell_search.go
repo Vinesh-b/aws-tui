@@ -170,6 +170,7 @@ func (inst *DynamoDBSearchInputView) Reset() {
 	inst.readDropDown.Select("eventual")
 	inst.orderDropDown.Select("asc")
 	inst.projectedAttributesInput.SetText("")
+	inst.nameInput.SetText("")
 	inst.filters = nil
 	inst.filters = []*FilterInputView{inst.newFilter()}
 	inst.indexDropDown.SetCurrentOption(0)

@@ -200,6 +200,8 @@ func TestSearchInputView__MovesThroughTheRows(t *testing.T) {
 		{keys.ViewFocusRight, first.TypeDropDown},
 		{keys.ViewFocusDown, second.AttributeNameInput},
 		{keys.ViewFocusDown, view.projectedAttributesInput},
+		{keys.ViewFocusDown, view.nameInput},
+		{keys.ViewFocusRight, view.saveButton},
 	} {
 		view.NavigateWithin(step.key)
 		if app.GetFocus() != step.want {
@@ -260,8 +262,8 @@ func TestSearchInputView__ScrollsToTheRowWithTheFocus(t *testing.T) {
 	view.appCtx.App.SetFocus(view.pkInput)
 	shows([]string{"Search ⇣", "Index", "first"}, []string{"second", "shown"})
 
-	view.appCtx.App.SetFocus(view.projectedAttributesInput)
-	shows([]string{"Search ⇡", "third", "shown"}, []string{"Index", "first", "⇣"})
+	view.appCtx.App.SetFocus(view.nameInput)
+	shows([]string{"Search ⇡", "shown", "Save as"}, []string{"Index", "first", "⇣"})
 
 	view.appCtx.App.SetFocus(view.indexDropDown)
 	shows([]string{"Search ⇣", "Index"}, []string{"shown"})

@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"aws-tui/internal/awsapi"
+	"aws-tui/internal/settings"
 	"aws-tui/internal/ui/core"
 	"aws-tui/internal/utils"
 
@@ -82,9 +83,11 @@ type DynamoDBGenericTable struct {
 	searchInputView      *DynamoDBSearchInputView
 	// showSearchForm opens the search form to enter the operation
 	showSearchForm func(op DDBTableOp)
-	selectedTable  string
-	pkQueryString  string
-	skQueryString  string
+	// searchRun is called with each search of the form that is run
+	searchRun     func(summary string, search settings.DynamoDBSearch)
+	selectedTable string
+	pkQueryString string
+	skQueryString string
 	// searchOptions are the index and consistency of the search
 	searchOptions awsapi.DynamoDBReadOptions
 	// searchSummary describes the search that is run next, and shownSummary
@@ -133,6 +136,7 @@ func NewDynamoDBGenericTable(
 		attributeIdxMap:      map[string]int{},
 		searchInputView:      searchView,
 		showSearchForm:       func(DDBTableOp) {},
+		searchRun:            func(string, settings.DynamoDBSearch) {},
 		selectedTable:        "",
 		pkQueryString:        "",
 		skQueryString:        "",
@@ -243,6 +247,11 @@ func (inst *DynamoDBGenericTable) SetShowSearchFormFunc(show func(op DDBTableOp)
 	inst.showSearchForm = show
 }
 
+// SetSearchRunFunc sets what is called with each search of the form that is run
+func (inst *DynamoDBGenericTable) SetSearchRunFunc(handler func(summary string, search settings.DynamoDBSearch)) {
+	inst.searchRun = handler
+}
+
 // RunSearch runs the query or scan of the search form and moves to its results
 func (inst *DynamoDBGenericTable) RunSearch() {
 	var expr, err = inst.searchInputView.GenerateExpression()
@@ -258,6 +267,7 @@ func (inst *DynamoDBGenericTable) RunSearch() {
 	}
 	inst.searchOptions = options
 	inst.searchSummary = inst.searchInputView.Summary()
+	inst.searchRun(inst.searchSummary, inst.searchInputView.Search())
 	inst.ExecuteSearch(inst.searchInputView.Operation(), expr, true)
 	inst.serviceCtx.App.SetFocus(inst)
 }

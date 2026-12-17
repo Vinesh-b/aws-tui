@@ -571,6 +571,7 @@ func newApplication(
 	appContext.DownloadDir = saved.Files.DownloadDir
 	appContext.QueriesPath = settings.QueriesPath(options.settingsPath)
 	appContext.AthenaQueriesPath = settings.AthenaQueriesPath(options.settingsPath)
+	appContext.DynamoDBSearchesPath = settings.DynamoDBSearchesPath(options.settingsPath)
 
 	for _, problem := range problems {
 		inAppLogger.Print(problem)

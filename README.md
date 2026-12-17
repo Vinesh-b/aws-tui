@@ -82,6 +82,8 @@ The Search tab of a DynamoDB table makes a query when there is a value for the p
 
 In the items, `=` narrows the search to those with the value of the selected cell, or without the attribute when the cell is blank. `Q` starts a new query by the value of the cell, when its attribute is the partition key of the table or of an index. `c` goes back to the whole table.
 
+A search is saved for its table with a name at the end of the form, and is kept in `dynamodb-searches.json` next to the settings file. The Searches tab lists the saved searches and the recent ones, which are only kept while the app runs. `Enter` opens one in the form, `Ctrl+G` runs it and `x` or `dd` deletes a saved one.
+
 ### Details
 
 | Key | Does | Setting |
